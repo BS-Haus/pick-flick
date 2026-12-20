@@ -1,0 +1,210 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { Poster, api } from "./ui";
+
+type Kind = "movie" | "series";
+export type Draft = { title: string; year: number | null; kind: Kind; poster?: string | null; imdbId?: string | null };
+type Hit = Draft & { extra: string };
+
+/** Bottom sheet: search with posters, or import from a photo of your watchlist. */
+export function AddTitles({
+  owner,
+  ownerName,
+  isOwner,
+  ownerTitles,
+  onClose,
+  onAdded,
+}: {
+  owner: string;
+  ownerName: string;
+  isOwner: boolean;
+  ownerTitles: string[];
+  onClose: () => void;
+  onAdded: (n: number) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<Hit[]>([]);
+  const [offline, setOffline] = useState(false);
+  const [picked, setPicked] = useState<Draft[]>([]);
+  const [kind, setKind] = useState<Kind>("movie");
+  const [because, setBecause] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const file = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) return setHits([]);
+    const ctl = new AbortController();
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/search?q=${encodeURIComponent(term)}`, { signal: ctl.signal }).then((r) => r.json());
+        setHits(r.results ?? []);
+        setOffline(!!r.offline);
+      } catch {}
+    }, 220);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+  }, [q]);
+
+  const add = (d: Draft) => {
+    setPicked((p) => (p.some((x) => x.title.toLowerCase() === d.title.toLowerCase()) ? p : [...p, d]));
+    setQ("");
+    setHits([]);
+  };
+
+  async function fromPhoto(f: File) {
+    setBusy(true);
+    setError("");
+    try {
+      const image = await shrink(f);
+      const r = await api<{ titles: Draft[] }>("/api/extract", "POST", { image });
+      if (!r.titles.length) setError("Couldn't spot any titles in that one.");
+      r.titles.forEach(add);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api("/api/items", "POST", {
+        owner,
+        items: picked.map((p) => ({ ...p, because: isOwner ? null : because })),
+      });
+      onAdded(r.added);
+      onClose();
+    } catch (e: any) {
+      setError(e.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="sheet-bg" onClick={onClose}>
+      <div className="sheet stack" onClick={(e) => e.stopPropagation()}>
+        <div className="row between">
+          <div className="board-font" style={{ fontSize: 24, color: "var(--gold)" }}>
+            {isOwner ? "Add to your list" : `Suggest for ${ownerName}`}
+          </div>
+          <button className="link" onClick={onClose}>Close</button>
+        </div>
+
+        <input
+          className="input"
+          placeholder="Search films and series…"
+          value={q}
+          autoFocus
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && q.trim()) {
+              e.preventDefault();
+              hits[0] ? add(hits[0]) : add({ title: q.trim(), year: null, kind });
+            }
+          }}
+        />
+
+        {hits.length > 0 && (
+          <div className="hits">
+            {hits.map((h) => (
+              <button key={h.imdbId} className="hit" onClick={() => add(h)}>
+                <Poster title={h.title} poster={h.poster} size="sm" />
+                <div>
+                  <b>{h.title}</b>
+                  <div className="muted small">
+                    {h.year ?? ""} · {h.kind === "series" ? "Series" : "Film"}
+                    {h.extra ? ` · ${h.extra}` : ""}
+                  </div>
+                </div>
+                <span className="board-font" style={{ color: "var(--gold)", fontSize: 20 }}>+</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {q.trim().length >= 2 && (hits.length === 0 || offline) && (
+          <div className="row between">
+            <div className="seg">
+              {(["movie", "series"] as const).map((k) => (
+                <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>
+                  {k === "movie" ? "Film" : "Series"}
+                </button>
+              ))}
+            </div>
+            <button className="btn small" onClick={() => add({ title: q.trim(), year: null, kind })}>
+              Add “{q.trim().slice(0, 18)}”
+            </button>
+          </div>
+        )}
+
+        {isOwner && (
+          <>
+            <input ref={file} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && fromPhoto(e.target.files[0])} />
+            <button className="btn ghost block" disabled={busy} onClick={() => file.current?.click()}>
+              {busy ? "Reading your photo…" : "📷  Snap or upload your watchlist"}
+            </button>
+          </>
+        )}
+
+        {picked.length > 0 && (
+          <div className="stack" style={{ gap: 6 }}>
+            <div className="section-title" style={{ margin: "6px 0 0" }}>
+              {picked.length} to add
+            </div>
+            {picked.map((p, i) => (
+              <div key={p.title} className="check">
+                <Poster title={p.title} poster={p.poster} size="sm" className="mini" />
+                <div style={{ flex: 1 }}>
+                  <b>{p.title}</b> <span className="muted small">{p.year ?? ""}</span>
+                </div>
+                <button
+                  className="chip"
+                  style={{ border: 0 }}
+                  onClick={() => setPicked((all) => all.map((x, j) => (j === i ? { ...x, kind: x.kind === "movie" ? "series" : "movie" } : x)))}
+                >
+                  {p.kind === "series" ? "Series" : "Film"} ⇄
+                </button>
+                <button className="link" aria-label={`Remove ${p.title}`} onClick={() => setPicked((all) => all.filter((_, j) => j !== i))}>
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!isOwner && picked.length > 0 && ownerTitles.length > 0 && (
+          <label className="stack" style={{ gap: 6 }}>
+            <span className="muted small">If they liked… (optional)</span>
+            <select className="input" value={because} onChange={(e) => setBecause(e.target.value)}>
+              <option value="">Pick one of {ownerName}&apos;s titles</option>
+              {ownerTitles.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {error && <p className="error">{error}</p>}
+        <button className="btn block" disabled={busy || picked.length === 0} onClick={save}>
+          {isOwner ? `Add ${picked.length || ""} to my list` : `Suggest ${picked.length || ""} anonymously`}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+async function shrink(f: File, max = 1600): Promise<string> {
+  const img = await createImageBitmap(f);
+  const scale = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * scale);
+  c.height = Math.round(img.height * scale);
+  c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.85);
+}

@@ -1,0 +1,19 @@
+import { NextResponse } from "next/server";
+import { currentUser } from "@/lib/auth";
+import { itemOwner, updateItem } from "@/lib/data";
+
+// Owner-only: mark watched, score it yourself, switch movie/series, remove.
+export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const { id } = await ctx.params;
+  const me = await currentUser();
+  if (!me) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+  if ((await itemOwner(id)) !== me.id) return NextResponse.json({ error: "Not your list." }, { status: 403 });
+  const b = await req.json().catch(() => ({}));
+  await updateItem(id, {
+    watched: typeof b.watched === "boolean" ? b.watched : undefined,
+    myScore: b.myScore === null || typeof b.myScore === "number" ? b.myScore : undefined,
+    kind: b.kind,
+    deleted: b.deleted === true,
+  });
+  return NextResponse.json({ ok: true });
+}
