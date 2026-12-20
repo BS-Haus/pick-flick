@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export const LABELS: Record<number, string> = {
   0.5: "Skip it",
@@ -160,7 +160,7 @@ export function StarInput({ value, onChange }: { value: number | null; onChange:
   );
 }
 
-/** iPod-style Cover Flow. Swipe, drag, arrow keys, or tap a side cover. */
+/** iPod-style Cover Flow. Drag tracks the finger 1:1; a flick carries momentum; arrows and keys work too. */
 export function CoverFlow<T extends { id: string; title: string; year?: number | null; kind?: "movie" | "series"; poster?: string | null }>({
   items,
   index,
@@ -174,13 +174,43 @@ export function CoverFlow<T extends { id: string; title: string; year?: number |
   badge?: (item: T, i: number) => React.ReactNode;
   spinning?: boolean;
 }) {
-  const start = useRef<{ x: number; i: number } | null>(null);
-  const [drag, setDrag] = useState(0);
-  const clamp = useCallback((i: number) => Math.max(0, Math.min(items.length - 1, i)), [items.length]);
+  const slots = useRef<(HTMLDivElement | null)[]>([]);
+  const g = useRef<{ x0: number; i0: number; pos: number; tick: number; moved: boolean; samples: { x: number; t: number }[] } | null>(null);
+  const dragged = useRef(false);
+  const mounted = useRef(false);
+  const max = items.length - 1;
+  const clamp = useCallback((i: number) => Math.max(0, Math.min(max, i)), [max]);
+
+  // Write transforms straight onto each cover: no React render per pointer move.
+  const place = useCallback(
+    (pos: number, live: boolean) => {
+      slots.current.forEach((el, i) => {
+        if (!el) return;
+        const off = i - pos;
+        const a = Math.abs(off);
+        el.style.visibility = a > 5.5 ? "hidden" : "";
+        const side = Math.sign(off);
+        const x = a < 1 ? off * 120 : side * (120 + (a - 1) * 46);
+        const rot = a < 1 ? -off * 60 : -side * 60;
+        const z = a < 1 ? 80 - a * 140 : -60 - a * 10;
+        el.style.transform = `translateX(${x}px) translateZ(${z}px) rotateY(${rot}deg)`;
+        el.style.zIndex = String(100 - Math.round(a * 10));
+        el.style.filter = a > 0.5 ? `brightness(${1 - Math.min(0.55, a * 0.18)})` : "";
+        el.style.transition = live ? "none" : "";
+      });
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    if (g.current) return;
+    place(index, !mounted.current); // first paint lands in place, no fly-in
+    mounted.current = true;
+  }, [index, items, place]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.closest("input, textarea")) return;
+      if ((e.target as HTMLElement)?.closest("input, textarea, select")) return;
       if (e.key === "ArrowLeft") onIndex(clamp(index - 1));
       if (e.key === "ArrowRight") onIndex(clamp(index + 1));
     };
@@ -188,57 +218,69 @@ export function CoverFlow<T extends { id: string; title: string; year?: number |
     return () => window.removeEventListener("keydown", onKey);
   }, [index, onIndex, clamp]);
 
-  const pos = index - drag / 110;
+  function end(e: React.PointerEvent) {
+    const d = g.current;
+    g.current = null;
+    if (!d || !d.moved) return;
+    dragged.current = true;
+    setTimeout(() => (dragged.current = false), 0);
+    // Velocity over the last ~100ms, in covers per ms; project ~200ms of momentum.
+    const s = d.samples.filter((p) => e.timeStamp - p.t < 100);
+    const v = s.length > 1 ? (s[s.length - 1].x - s[0].x) / Math.max(1, s[s.length - 1].t - s[0].t) / 110 : 0;
+    const target = clamp(Math.round(d.pos - v * 200));
+    place(d.pos, true);
+    requestAnimationFrame(() => (target === index ? place(index, false) : onIndex(target)));
+  }
 
   return (
     <>
       <div
         className={`flow ${spinning ? "spin" : ""}`}
         onPointerDown={(e) => {
-          start.current = { x: e.clientX, i: index };
-          (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+          if (spinning) return;
+          g.current = { x0: e.clientX, i0: index, pos: index, tick: index, moved: false, samples: [{ x: e.clientX, t: e.timeStamp }] };
         }}
-        onPointerMove={(e) => start.current && setDrag(e.clientX - start.current.x)}
-        onPointerUp={(e) => {
-          if (!start.current) return;
-          const dx = e.clientX - start.current.x;
-          start.current = null;
-          setDrag(0);
-          if (Math.abs(dx) > 12) onIndex(clamp(Math.round(index - dx / 110)));
+        onPointerMove={(e) => {
+          const d = g.current;
+          if (!d) return;
+          const dx = e.clientX - d.x0;
+          if (!d.moved) {
+            if (Math.abs(dx) < 6) return;
+            d.moved = true;
+            (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+          }
+          let pos = d.i0 - dx / 110;
+          if (pos < 0) pos *= 0.2; // rubber-band past the ends
+          if (pos > max) pos = max + (pos - max) * 0.2;
+          d.pos = pos;
+          d.samples.push({ x: e.clientX, t: e.timeStamp });
+          if (d.samples.length > 6) d.samples.shift();
+          const r = clamp(Math.round(pos));
+          if (r !== d.tick) {
+            d.tick = r;
+            navigator.vibrate?.(4); // click-wheel tick as each cover passes
+          }
+          place(pos, true);
         }}
-        onPointerCancel={() => {
-          start.current = null;
-          setDrag(0);
-        }}
+        onPointerUp={end}
+        onPointerCancel={end}
       >
-        {items.map((it, i) => {
-          const off = i - pos;
-          if (Math.abs(off) > 5) return null;
-          const a = Math.abs(off);
-          const side = Math.sign(off);
-          const x = a < 1 ? off * 120 : side * (120 + (a - 1) * 46);
-          const rot = a < 1 ? -off * 60 : -side * 60;
-          const z = a < 1 ? 80 - a * 140 : -60 - a * 10;
-          return (
-            <div
-              key={it.id}
-              className="slot"
-              style={{
-                transform: `translateX(${x}px) translateZ(${z}px) rotateY(${rot}deg)`,
-                zIndex: 100 - Math.round(a * 10),
-                filter: a > 0.5 ? `brightness(${1 - Math.min(0.55, a * 0.18)})` : undefined,
-                transition: drag ? "none" : undefined,
-              }}
-              onClick={() => i !== index && onIndex(i)}
-            >
-              {badge?.(it, i)}
-              <Poster title={it.title} year={it.year} kind={it.kind} poster={it.poster} />
-              <div className="reflect">
-                <Poster title={it.title} kind={it.kind} poster={it.poster} />
-              </div>
+        {items.map((it, i) => (
+          <div
+            key={it.id}
+            ref={(el) => {
+              slots.current[i] = el;
+            }}
+            className="slot"
+            onClick={() => !dragged.current && i !== index && onIndex(i)}
+          >
+            {badge?.(it, i)}
+            <Poster title={it.title} year={it.year} kind={it.kind} poster={it.poster} />
+            <div className="reflect">
+              <Poster title={it.title} kind={it.kind} poster={it.poster} />
             </div>
-          );
-        })}
+          </div>
+        ))}
       </div>
       <div className="flow-nav">
         <button className="arrow" aria-label="Previous" onClick={() => onIndex(clamp(index - 1))} disabled={index === 0}>
@@ -247,16 +289,99 @@ export function CoverFlow<T extends { id: string; title: string; year?: number |
         <span className="count">
           {items.length ? index + 1 : 0} / {items.length}
         </span>
-        <button
-          className="arrow"
-          aria-label="Next"
-          onClick={() => onIndex(clamp(index + 1))}
-          disabled={index >= items.length - 1}
-        >
+        <button className="arrow" aria-label="Next" onClick={() => onIndex(clamp(index + 1))} disabled={index >= max}>
           ›
         </button>
       </div>
     </>
+  );
+}
+
+/**
+ * Bottom sheet. Slides up on the iOS sheet curve; drag the top strip down to dismiss
+ * (past 40% of its height, or a quick flick). Escape and the backdrop close it too.
+ */
+export function Sheet({ title, onClose, children }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode }) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const bg = useRef<HTMLDivElement>(null);
+  const d = useRef<{ y0: number; dy: number; samples: { y: number; t: number }[] } | null>(null);
+  const done = useRef(false);
+
+  const close = useCallback(() => {
+    if (done.current) return;
+    done.current = true;
+    const el = sheet.current;
+    if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return onClose();
+    el.style.transition = "";
+    el.style.transform = "";
+    if (bg.current) bg.current.style.opacity = "";
+    el.dataset.closing = "";
+    bg.current!.dataset.closing = "";
+    const fin = () => onClose();
+    el.addEventListener("transitionend", fin, { once: true });
+    setTimeout(fin, 520);
+  }, [onClose]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [close]);
+
+  function release(e: React.PointerEvent) {
+    const s = d.current;
+    d.current = null;
+    const el = sheet.current;
+    if (!s || !el) return;
+    const pts = s.samples.filter((p) => e.timeStamp - p.t < 100);
+    const v = pts.length > 1 ? (pts[pts.length - 1].y - pts[0].y) / Math.max(1, pts[pts.length - 1].t - pts[0].t) : 0;
+    if (s.dy > el.offsetHeight * 0.4 || (v > 0.5 && s.dy > 10)) return close();
+    // Didn't make it: snap back quickly.
+    el.style.transition = "transform 250ms var(--ease-out)";
+    el.style.transform = "";
+    if (bg.current) {
+      bg.current.style.transition = "opacity 250ms var(--ease-out)";
+      bg.current.style.opacity = "";
+    }
+  }
+
+  return (
+    <div ref={bg} className="sheet-bg" onClick={close}>
+      <div ref={sheet} className="sheet stack" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="sheet-grab"
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest("button, a, input")) return;
+            d.current = { y0: e.clientY, dy: 0, samples: [{ y: e.clientY, t: e.timeStamp }] };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            const s = d.current;
+            const el = sheet.current;
+            if (!s || !el) return;
+            const raw = e.clientY - s.y0;
+            s.dy = raw < 0 ? raw * 0.2 : raw; // resist dragging up
+            s.samples.push({ y: e.clientY, t: e.timeStamp });
+            if (s.samples.length > 6) s.samples.shift();
+            el.style.transition = "none";
+            el.style.transform = `translateY(${s.dy}px)`;
+            if (bg.current) {
+              bg.current.style.transition = "none";
+              bg.current.style.opacity = String(1 - Math.max(0, s.dy) / el.offsetHeight);
+            }
+          }}
+          onPointerUp={release}
+          onPointerCancel={release}
+        >
+          <span className="grabber" aria-hidden />
+          <div className="row between">
+            <div className="board-font" style={{ fontSize: 24, color: "var(--gold)" }}>{title}</div>
+            <button className="link" onClick={close}>Close</button>
+          </div>
+        </div>
+        {children}
+      </div>
+    </div>
   );
 }
 

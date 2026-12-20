@@ -3,16 +3,23 @@ import { useEffect, useMemo, useState } from "react";
 import type { ListView } from "@/lib/view";
 import { AddTitles } from "./AddTitles";
 import { PopcornMeter } from "./Popcorn";
-import { CoverFlow, Poster, StarRow, api, imdbUrl, useToast } from "./ui";
+import { CoverFlow, Poster, Sheet, StarRow, api, imdbUrl, useToast } from "./ui";
+import { SignIn } from "./SignIn";
 
 type Draft = Record<string, { score: number; note: string }>;
 
 /** A friend scores someone's list: Cover Flow → popcorn → review → lock it in. */
 export function FriendView({ view, reload }: { view: ListView; reload: () => Promise<void> }) {
   const { toast, show } = useToast();
-  const me = view.me!;
-  const storeKey = `pf:${view.owner.key}:${me.key}`;
-  const toScore = useMemo(() => view.items.filter((i) => !i.watchedAt), [view.items]);
+  const me = view.me;
+  const storeKey = `pf:${view.owner.key}`;
+  const SHELF_ORDER = { showing: 0, soon: 1, inbox: 2 } as const;
+  const toScore = useMemo(
+    () => view.items.filter((i) => !i.watchedAt).sort((a, b) => SHELF_ORDER[a.slot] - SHELF_ORDER[b.slot]),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [view.items],
+  );
+  const [signingIn, setSigningIn] = useState<null | "lock" | "suggest">(null);
   const alreadyLocked = toScore.length > 0 && toScore.every((i) => view.myRatings[i.id]);
 
   const [stage, setStage] = useState<"rate" | "review" | "done">(alreadyLocked ? "done" : "rate");
@@ -47,7 +54,8 @@ export function FriendView({ view, reload }: { view: ListView; reload: () => Pro
     else setStage("review");
   }
 
-  async function lockIn() {
+  async function lockIn(signedIn = !!view.me) {
+    if (!signedIn) return setSigningIn("lock");
     setBusy(true);
     try {
       await api("/api/ballot", "POST", {
@@ -66,10 +74,28 @@ export function FriendView({ view, reload }: { view: ListView; reload: () => Pro
   }
 
   const header = (
-    <div className="marquee">
-      <div className="kicker">PICK FLICK · {me.name.toUpperCase()} IS PICKING</div>
-      <h1>{view.owner.name}&apos;s list</h1>
-    </div>
+    <>
+      <div className="marquee">
+        <div className="kicker">PICK FLICK · {me ? `${me.name.toUpperCase()} IS PICKING` : "YOUR PICKS"}</div>
+        <h1>{view.owner.name}&apos;s list</h1>
+      </div>
+      {signingIn === "suggest" && (
+        <Sheet title="Who's suggesting?" onClose={() => setSigningIn(null)}>
+            <div>
+              <div className="muted small">{view.owner.name} won&apos;t see it&apos;s you until they&apos;ve watched it. Then they can thank you.</div>
+            </div>
+            <SignIn
+              cta="Carry on"
+              onDone={async (u) => {
+                setSigningIn(null);
+                if (u.name_key === view.owner.key) return void (location.href = `/u/${u.name_key}`);
+                await reload();
+                setAdding(true);
+              }}
+            />
+        </Sheet>
+      )}
+    </>
   );
 
   if (toScore.length === 0)
@@ -80,7 +106,7 @@ export function FriendView({ view, reload }: { view: ListView; reload: () => Pro
           <div className="l1">Nothing showing yet</div>
           <div className="l2">Suggest something {view.owner.name} should watch</div>
         </div>
-        <button className="btn block" style={{ marginTop: 16 }} onClick={() => setAdding(true)}>Suggest a title</button>
+        <button className="btn block" style={{ marginTop: 16 }} onClick={() => (me ? setAdding(true) : setSigningIn("suggest"))}>Suggest a title</button>
         {adding && <Suggest view={view} onClose={() => setAdding(false)} show={show} reload={reload} />}
         <YourTurn view={view} />
         {toast}
@@ -92,8 +118,14 @@ export function FriendView({ view, reload }: { view: ListView; reload: () => Pro
       <>
         {header}
         <p className="center muted small" style={{ margin: "-6px 0 0" }}>
-          Flick through. Fill the bucket for each one. Names stay secret until they&apos;ve watched it.
+          Flick through and fill the bucket for each one. {view.owner.name} won&apos;t know it was you until they&apos;ve watched it.
         </p>
+        {view.owner.lookingFor && (
+          <div className="brief" style={{ marginTop: 10 }}>
+            <span className="board-font" style={{ color: "var(--gold)", letterSpacing: ".14em" }}>{view.owner.name} is in the mood for</span>
+            <span>{view.owner.lookingFor}</span>
+          </div>
+        )}
         <CoverFlow
           items={toScore}
           index={Math.min(index, toScore.length - 1)}
@@ -102,7 +134,11 @@ export function FriendView({ view, reload }: { view: ListView; reload: () => Pro
         />
         <div className="panel stack" style={{ gap: 12 }}>
           <div className="center">
+            <span className="chip" style={{ marginBottom: 6 }}>
+              {current.slot === "showing" ? "Now Showing" : current.slot === "soon" ? "Coming Soon" : "A friend's recommendation"}
+            </span>
             <div className="board-font" style={{ fontSize: 30, lineHeight: 1 }}>{current.title}</div>
+            {current.because && <div className="small" style={{ color: "var(--gold)" }}>For fans of {current.because}</div>}
             <div className="muted small">
               {current.year ?? ""} {current.year ? "·" : ""} {current.kind === "series" ? "Series" : "Film"} ·{" "}
               <a href={current.imdbId ? `https://www.imdb.com/title/${current.imdbId}/` : imdbUrl(current.title, current.year)} target="_blank" rel="noreferrer">
@@ -151,7 +187,7 @@ export function FriendView({ view, reload }: { view: ListView; reload: () => Pro
       <>
         {header}
         <div className="letterboard center" style={{ marginBottom: 14 }}>
-          <div className="l2">{me.name} says watch</div>
+          <div className="l2">{me ? `${me.name} says` : "You say"} watch</div>
           <div className="l1">{ranked[0]?.title ?? "…"}</div>
           <div className="l2">first</div>
         </div>
@@ -172,9 +208,26 @@ export function FriendView({ view, reload }: { view: ListView; reload: () => Pro
             </div>
           ))}
         </div>
-        <button className="btn block" style={{ marginTop: 16 }} disabled={busy || !ranked.length} onClick={lockIn}>
-          🎟  Lock it in
-        </button>
+        {signingIn === "lock" && !view.me ? (
+          <div className="panel stack" style={{ marginTop: 16 }}>
+            <div className="center">
+              <b>Last step: who are you?</b>
+              <div className="muted small">So you can change your scores later and get thanked when {view.owner.name} watches your pick.</div>
+            </div>
+            <SignIn
+              cta="🎟  Lock it in"
+              onDone={async (u) => {
+                setSigningIn(null);
+                if (u.name_key === view.owner.key) return void (location.href = `/u/${u.name_key}`);
+                await lockIn(true);
+              }}
+            />
+          </div>
+        ) : (
+          <button className="btn block" style={{ marginTop: 16 }} disabled={busy || !ranked.length} onClick={() => lockIn()}>
+            🎟  Lock it in
+          </button>
+        )}
         <div className="center" style={{ marginTop: 10 }}>
           <button className="link small" onClick={() => setStage("rate")}>Back</button>
         </div>
@@ -188,7 +241,7 @@ export function FriendView({ view, reload }: { view: ListView; reload: () => Pro
     <>
       {header}
       <div className="center stack" style={{ justifyItems: "center" }}>
-        <div className="ticket" style={{ padding: "10px 22px" }}>
+        <div className="ticket stamp" style={{ padding: "10px 22px" }}>
           <span className="big">✓</span>
           <span className="lbl">
             LOCKED IN
@@ -201,7 +254,7 @@ export function FriendView({ view, reload }: { view: ListView; reload: () => Pro
         </p>
       </div>
       <div className="row" style={{ marginTop: 16 }}>
-        <button className="btn ghost block" onClick={() => setAdding(true)}>🎁 Suggest a title</button>
+        <button className="btn ghost block" onClick={() => (me ? setAdding(true) : setSigningIn("suggest"))}>🎁 Suggest a title</button>
         <button className="btn ghost block" onClick={() => setStage("rate")}>Change scores</button>
       </div>
       {adding && <Suggest view={view} onClose={() => setAdding(false)} show={show} reload={reload} />}
@@ -217,7 +270,9 @@ function Suggest({ view, onClose, show, reload }: { view: ListView; onClose: () 
       owner={view.owner.key}
       ownerName={view.owner.name}
       isOwner={false}
-      ownerTitles={view.items.map((i) => i.title)}
+      ownerTitles={[...view.items].sort((a, b) => (b.myScore ?? 0) - (a.myScore ?? 0) || +!!b.watchedAt - +!!a.watchedAt).map((i) => i.title)}
+      brief={view.owner.lookingFor}
+      watched={view.items.filter((i) => i.watchedAt).sort((a, b) => (b.myScore ?? 0) - (a.myScore ?? 0)).map((i) => ({ title: i.title, score: i.myScore }))}
       onClose={onClose}
       onAdded={async (n) => {
         await reload();
@@ -229,7 +284,8 @@ function Suggest({ view, onClose, show, reload }: { view: ListView; onClose: () 
 
 /** "I do you, you do me": push the friend to make or share their own list. */
 function YourTurn({ view }: { view: ListView }) {
-  const me = view.me!;
+  const me = view.me;
+  if (!me) return null;
   return (
     <div className="panel stack" style={{ marginTop: 22, gap: 10 }}>
       <div className="board-font" style={{ fontSize: 22, color: "var(--gold)", letterSpacing: ".14em" }}>Your turn</div>

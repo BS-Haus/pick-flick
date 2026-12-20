@@ -2,7 +2,7 @@ import type { User } from "./auth";
 import { countItems, getFriends, getInbox, getMyRatings, getOwner, getRanked, type Friend, type Message, type RankedItem } from "./data";
 
 export interface ListView {
-  owner: { name: string; key: string };
+  owner: { name: string; key: string; lookingFor: string | null };
   me: { name: string; key: string; itemCount: number } | null;
   isOwner: boolean;
   items: RankedItem[];
@@ -24,7 +24,7 @@ export async function loadListView(key: string, me: User | null): Promise<ListVi
     me ? countItems(me.id) : Promise.resolve(0),
   ]);
   return {
-    owner: { name: owner.name, key: owner.name_key },
+    owner: { name: owner.name, key: owner.name_key, lookingFor: owner.looking_for },
     me: me ? { name: me.name, key: me.name_key, itemCount: myCount } : null,
     isOwner,
     items,

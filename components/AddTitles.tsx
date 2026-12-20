@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Poster, api } from "./ui";
+import { Poster, Sheet, api } from "./ui";
 
 type Kind = "movie" | "series";
 export type Draft = { title: string; year: number | null; kind: Kind; poster?: string | null; imdbId?: string | null };
@@ -12,6 +12,8 @@ export function AddTitles({
   ownerName,
   isOwner,
   ownerTitles,
+  brief,
+  watched = [],
   onClose,
   onAdded,
 }: {
@@ -19,6 +21,8 @@ export function AddTitles({
   ownerName: string;
   isOwner: boolean;
   ownerTitles: string[];
+  brief?: string | null;
+  watched?: { title: string; score: number | null }[];
   onClose: () => void;
   onAdded: (n: number) => void;
 }) {
@@ -29,6 +33,7 @@ export function AddTitles({
   const [kind, setKind] = useState<Kind>("movie");
   const [because, setBecause] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState("");
   const [error, setError] = useState("");
   const file = useRef<HTMLInputElement>(null);
 
@@ -55,18 +60,25 @@ export function AddTitles({
     setHits([]);
   };
 
-  async function fromPhoto(f: File) {
+  // Several screenshots at once; each is read in turn and its titles added to the picked list.
+  async function fromPhotos(files: File[]) {
     setBusy(true);
     setError("");
+    let found = 0;
     try {
-      const image = await shrink(f);
-      const r = await api<{ titles: Draft[] }>("/api/extract", "POST", { image });
-      if (!r.titles.length) setError("Couldn't spot any titles in that one.");
-      r.titles.forEach(add);
+      for (const [n, f] of files.slice(0, 10).entries()) {
+        setReading(files.length > 1 ? `Reading screenshot ${n + 1} of ${Math.min(files.length, 10)}…` : "Reading your screenshot…");
+        const r = await api<{ titles: Draft[] }>("/api/extract", "POST", { image: await shrink(f) });
+        r.titles.forEach(add);
+        found += r.titles.length;
+      }
+      if (!found) setError("Couldn't spot any titles in those.");
     } catch (e: any) {
       setError(e.message);
     } finally {
       setBusy(false);
+      setReading("");
+      if (file.current) file.current.value = "";
     }
   }
 
@@ -87,14 +99,30 @@ export function AddTitles({
   }
 
   return (
-    <div className="sheet-bg" onClick={onClose}>
-      <div className="sheet stack" onClick={(e) => e.stopPropagation()}>
-        <div className="row between">
-          <div className="board-font" style={{ fontSize: 24, color: "var(--gold)" }}>
-            {isOwner ? "Add to your list" : `Suggest for ${ownerName}`}
+    <Sheet title={isOwner ? "Add to your list" : `Suggest for ${ownerName}`} onClose={onClose}>
+
+        {!isOwner && (brief || watched.length > 0) && (
+          <div className="stack" style={{ gap: 8 }}>
+            {brief && (
+              <div className="brief">
+                <span className="board-font" style={{ color: "var(--gold)", letterSpacing: ".14em" }}>In the mood for</span>
+                <span>{brief}</span>
+              </div>
+            )}
+            {watched.length > 0 && (
+              <div className="small muted">
+                Already watched:{" "}
+                {watched.slice(0, 8).map((w, i) => (
+                  <span key={w.title}>
+                    {i ? ", " : ""}
+                    <b style={{ color: "var(--cream)" }}>{w.title}</b>
+                    {w.score ? ` ★${w.score}` : ""}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
-          <button className="link" onClick={onClose}>Close</button>
-        </div>
+        )}
 
         <input
           className="input"
@@ -145,9 +173,9 @@ export function AddTitles({
 
         {isOwner && (
           <>
-            <input ref={file} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && fromPhoto(e.target.files[0])} />
+            <input ref={file} type="file" accept="image/*" multiple hidden onChange={(e) => e.target.files?.length && fromPhotos([...e.target.files])} />
             <button className="btn ghost block" disabled={busy} onClick={() => file.current?.click()}>
-              {busy ? "Reading your photo…" : "📷  Snap or upload your watchlist"}
+              {reading || "📷  Add from screenshots"}
             </button>
           </>
         )}
@@ -194,8 +222,7 @@ export function AddTitles({
         <button className="btn block" disabled={busy || picked.length === 0} onClick={save}>
           {isOwner ? `Add ${picked.length || ""} to my list` : `Suggest ${picked.length || ""} anonymously`}
         </button>
-      </div>
-    </div>
+    </Sheet>
   );
 }
 

@@ -13,6 +13,7 @@ create table if not exists users (
   pin_hash text not null,
   failed_attempts int not null default 0,
   locked_until timestamptz,
+  looking_for text,
   created_at timestamptz not null default now()
 );
 create table if not exists items (
@@ -28,7 +29,8 @@ create table if not exists items (
   deleted boolean not null default false,
   because text,
   poster text,
-  imdb_id text
+  imdb_id text,
+  slot text not null default 'showing' check (slot in ('showing','soon','inbox'))
 );
 create index if not exists items_owner on items(owner_id);
 create table if not exists ratings (
@@ -50,6 +52,8 @@ create table if not exists messages (
   read_at timestamptz
 );
 create index if not exists messages_to on messages(to_id, created_at);
+alter table users add column if not exists looking_for text;
+alter table items add column if not exists slot text not null default 'showing';
 `;
 
 let ready: Promise<Query> | null = null;
@@ -61,6 +65,7 @@ async function init(): Promise<Query> {
     q = (text, params = []) => sql.query(text, params) as Promise<Row[]>;
   } else {
     const { PGlite } = await import("@electric-sql/pglite");
+    (await import("fs")).mkdirSync("./.data", { recursive: true });
     const g = globalThis as any;
     g.__pglite ??= new PGlite("./.data/pg");
     const db = g.__pglite;

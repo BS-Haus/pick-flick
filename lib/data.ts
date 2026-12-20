@@ -2,6 +2,8 @@ import { query } from "./db";
 import { newId } from "./auth";
 
 export type Kind = "movie" | "series";
+export type Slot = "showing" | "soon" | "inbox";
+export const SHELF_SIZE = 5;
 
 export interface Rating {
   voter: string | null; // hidden (null) until the owner has watched it
@@ -21,6 +23,7 @@ export interface RankedItem {
   because: string | null; // "if you liked X" from the suggester
   poster: string | null;
   imdbId: string | null;
+  slot: Slot;
   createdAt: string;
   watchedAt: string | null;
   myScore: number | null; // owner's own score once watched
@@ -32,6 +35,7 @@ export interface Owner {
   id: string;
   name: string;
   name_key: string;
+  looking_for: string | null;
 }
 
 export const cleanTitle = (t: unknown) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
@@ -48,7 +52,7 @@ const posterUrl = (u: unknown) => {
 };
 
 export async function getOwner(key: string) {
-  const [u] = await query<Owner>("select id, name, name_key from users where name_key = $1", [key]);
+  const [u] = await query<Owner>("select id, name, name_key, looking_for from users where name_key = $1", [key]);
   return u ?? null;
 }
 
@@ -64,7 +68,7 @@ export async function getRanked(
   const isOwner = viewerId === ownerId;
   const items = await query<any>(
     `select i.id, i.title, i.year, i.kind, i.added_by as added_by_id, a.name as added_by, a.name_key as added_by_key,
-            i.created_at, i.watched_at, i.my_score, i.because, i.poster, i.imdb_id
+            i.created_at, i.watched_at, i.my_score, i.because, i.poster, i.imdb_id, i.slot
        from items i join users a on a.id = i.added_by
       where i.owner_id = $1 and not i.deleted`,
     [ownerId],
@@ -93,6 +97,7 @@ export async function getRanked(
       because: i.because ?? null,
       poster: i.poster ?? null,
       imdbId: i.imdb_id ?? null,
+      slot: i.slot,
       createdAt: new Date(i.created_at).toISOString(),
       watchedAt: i.watched_at ? new Date(i.watched_at).toISOString() : null,
       myScore: num(i.my_score),
@@ -169,6 +174,7 @@ export async function addItems(
     [ownerId],
   );
   const seen = new Set(existing.map((e) => e.title.toLowerCase()));
+  const counts = await shelfCounts(ownerId);
   let added = 0;
   for (const r of raw.slice(0, 40)) {
     const title = cleanTitle(r.title);
@@ -177,11 +183,18 @@ export async function addItems(
     const y = Number(r.year);
     const year = Number.isInteger(y) && y > 1880 && y < 2100 ? y : null;
     const kind = r.kind === "series" ? "series" : "movie";
+    // Your own titles fill Now Showing, then Coming Soon. Friends' go to Recommendations.
+    let slot: Slot = "inbox";
+    if (addedBy === ownerId) {
+      if (counts[kind].showing < SHELF_SIZE) slot = "showing";
+      else if (counts[kind].soon < SHELF_SIZE) slot = "soon";
+    }
+    if (slot !== "inbox") counts[kind][slot]++;
     await query(
-      "insert into items (id, owner_id, title, year, kind, added_by, created_at, because, poster, imdb_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+      "insert into items (id, owner_id, title, year, kind, added_by, created_at, because, poster, imdb_id, slot) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
       [newId(), ownerId, title, year, kind, addedBy, new Date(Date.now() + added).toISOString(),
         addedBy !== ownerId ? cleanTitle(r.because) || null : null,
-        posterUrl(r.poster), /^tt\d{5,10}$/.test(String(r.imdbId ?? "")) ? String(r.imdbId) : null],
+        posterUrl(r.poster), /^tt\d{5,10}$/.test(String(r.imdbId ?? "")) ? String(r.imdbId) : null, slot],
     );
     added++;
   }
@@ -193,9 +206,56 @@ export async function itemOwner(itemId: string) {
   return r?.owner_id ?? null;
 }
 
+async function shelfCounts(ownerId: string) {
+  const rows = await query<{ kind: Kind; slot: Slot; n: string }>(
+    `select kind, slot, count(*) as n from items
+      where owner_id = $1 and not deleted and watched_at is null group by kind, slot`,
+    [ownerId],
+  );
+  const c = { movie: { showing: 0, soon: 0, inbox: 0 }, series: { showing: 0, soon: 0, inbox: 0 } };
+  for (const r of rows) c[r.kind][r.slot] = Number(r.n);
+  return c;
+}
+
+/** Keep Now Showing full: pull the best-scored Coming Soon titles up. */
+async function refillShowing(ownerId: string) {
+  const counts = await shelfCounts(ownerId);
+  for (const kind of ["movie", "series"] as const) {
+    const room = SHELF_SIZE - counts[kind].showing;
+    if (room <= 0) continue;
+    await query(
+      `update items set slot = 'showing' where id in (
+         select i.id from items i left join ratings r on r.item_id = i.id
+          where i.owner_id = $1 and i.kind = $2 and i.slot = 'soon' and not i.deleted and i.watched_at is null
+          group by i.id, i.created_at order by coalesce(avg(r.score), 0) desc, i.created_at limit $3)`,
+      [ownerId, kind, room],
+    );
+  }
+}
+
+/** Move a title between shelves. Returns an error message if the shelf is full. */
+export async function moveItem(ownerId: string, itemId: string, slot: Slot): Promise<string | null> {
+  const [it] = await query<{ kind: Kind; slot: Slot }>("select kind, slot from items where id = $1", [itemId]);
+  if (!it || it.slot === slot) return null;
+  if (slot !== "inbox") {
+    const counts = await shelfCounts(ownerId);
+    if (counts[it.kind][slot] >= SHELF_SIZE)
+      return slot === "showing" ? "Now Showing is full. Watch one or move one down first." : "Coming Soon is full. Move one out first.";
+  }
+  await query("update items set slot = $2 where id = $1", [itemId, slot]);
+  if (it.slot === "showing") await refillShowing(ownerId);
+  return null;
+}
+
+export async function setLookingFor(ownerId: string, text: unknown) {
+  const t = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 200) || null;
+  await query("update users set looking_for = $2 where id = $1", [ownerId, t]);
+}
+
 export async function updateItem(
   itemId: string,
   patch: { watched?: boolean; myScore?: number | null; kind?: Kind; deleted?: boolean },
+  ownerId?: string,
 ) {
   if (patch.watched !== undefined)
     await query("update items set watched_at = $2 where id = $1", [itemId, patch.watched ? new Date().toISOString() : null]);
@@ -204,6 +264,7 @@ export async function updateItem(
   if (patch.kind === "movie" || patch.kind === "series")
     await query("update items set kind = $2 where id = $1", [itemId, patch.kind]);
   if (patch.deleted) await query("update items set deleted = true where id = $1", [itemId]);
+  if (ownerId && (patch.watched || patch.deleted)) await refillShowing(ownerId);
 }
 
 export interface Friend {
