@@ -16,6 +16,7 @@ export function AddTitles({
   watched = [],
   initialBecause = "",
   heading,
+  seen = false,
   onClose,
   onAdded,
 }: {
@@ -27,6 +28,8 @@ export function AddTitles({
   watched?: { title: string; score: number | null }[];
   initialBecause?: string;
   heading?: string;
+  /** Owner logging titles they've already watched. */
+  seen?: boolean;
   onClose: () => void;
   onAdded: (n: number) => void;
 }) {
@@ -92,7 +95,7 @@ export function AddTitles({
     try {
       const r = await api("/api/items", "POST", {
         owner,
-        items: picked.map((p) => ({ ...p, because: isOwner ? null : because })),
+        items: picked.map((p) => ({ ...p, because: isOwner ? null : because, watched: isOwner && seen })),
       });
       onAdded(r.added);
       onClose();
@@ -224,7 +227,7 @@ export function AddTitles({
 
         {error && <p className="error">{error}</p>}
         <button className="btn block" disabled={busy || picked.length === 0} onClick={save}>
-          {isOwner ? `Add ${picked.length || ""} to my list` : `Suggest ${picked.length || ""} anonymously`}
+          {isOwner ? (seen ? `Log ${picked.length || ""} as watched` : `Add ${picked.length || ""} to my list`) : `Suggest ${picked.length || ""} anonymously`}
         </button>
     </Sheet>
   );

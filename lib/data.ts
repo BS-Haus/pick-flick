@@ -167,7 +167,7 @@ export async function lockIn(
 export async function addItems(
   ownerId: string,
   addedBy: string,
-  raw: { title: unknown; year?: unknown; kind?: unknown; because?: unknown; poster?: unknown; imdbId?: unknown }[],
+  raw: { title: unknown; year?: unknown; kind?: unknown; because?: unknown; poster?: unknown; imdbId?: unknown; watched?: unknown }[],
 ) {
   const existing = await query<{ title: string }>(
     "select title from items where owner_id = $1 and not deleted",
@@ -183,18 +183,22 @@ export async function addItems(
     const y = Number(r.year);
     const year = Number.isInteger(y) && y > 1880 && y < 2100 ? y : null;
     const kind = r.kind === "series" ? "series" : "movie";
-    // Your own titles fill Now Showing, then Coming Soon. Friends' go to Recommendations.
-    let slot: Slot = "inbox";
-    if (addedBy === ownerId) {
-      if (counts[kind].showing < SHELF_SIZE) slot = "showing";
-      else if (counts[kind].soon < SHELF_SIZE) slot = "soon";
-    }
-    if (slot !== "inbox") counts[kind][slot]++;
+    const mine = addedBy === ownerId;
+    const watched = mine && r.watched === true;
+    // Now Showing is the top 5. While it has room, anything new fills it, friends'
+    // recommendations included: an empty Now Showing is you asking friends to fill it.
+    // Once it's full, your own titles join the queue (Coming Soon, no limit) and
+    // friends' recommendations wait for you to accept them.
+    let slot: Slot = mine ? "soon" : "inbox";
+    if (!watched && counts[kind].showing < SHELF_SIZE) slot = "showing";
+    if (watched) slot = "soon";
+    else counts[kind][slot]++;
     await query(
-      "insert into items (id, owner_id, title, year, kind, added_by, created_at, because, poster, imdb_id, slot) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+      "insert into items (id, owner_id, title, year, kind, added_by, created_at, because, poster, imdb_id, slot, watched_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
       [newId(), ownerId, title, year, kind, addedBy, new Date(Date.now() + added).toISOString(),
         addedBy !== ownerId ? cleanTitle(r.because) || null : null,
-        posterUrl(r.poster), /^tt\d{5,10}$/.test(String(r.imdbId ?? "")) ? String(r.imdbId) : null, slot],
+        posterUrl(r.poster), /^tt\d{5,10}$/.test(String(r.imdbId ?? "")) ? String(r.imdbId) : null, slot,
+        watched ? new Date(Date.now() + added).toISOString() : null],
     );
     added++;
   }
@@ -233,17 +237,16 @@ async function refillShowing(ownerId: string) {
   }
 }
 
-/** Move a title between shelves. Returns an error message if the shelf is full. */
+/** Move a title between shelves. Only Now Showing has a limit. Returns an error message if it's full. */
 export async function moveItem(ownerId: string, itemId: string, slot: Slot): Promise<string | null> {
   const [it] = await query<{ kind: Kind; slot: Slot }>("select kind, slot from items where id = $1", [itemId]);
   if (!it || it.slot === slot) return null;
-  if (slot !== "inbox") {
+  if (slot === "showing") {
     const counts = await shelfCounts(ownerId);
-    if (counts[it.kind][slot] >= SHELF_SIZE)
-      return slot === "showing" ? "Now Showing is full. Watch one or move one down first." : "Coming Soon is full. Move one out first.";
+    if (counts[it.kind].showing >= SHELF_SIZE) return "Now Showing is full. Watch one or move one down first.";
   }
   await query("update items set slot = $2 where id = $1", [itemId, slot]);
-  if (it.slot === "showing") await refillShowing(ownerId);
+  await refillShowing(ownerId);
   return null;
 }
 

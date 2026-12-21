@@ -24,7 +24,8 @@ export function FriendView({ view, reload }: { view: ListView; reload: () => Pro
 
   const unwatched = useMemo(() => view.items.filter((i) => !i.watchedAt), [view.items]);
   const showing = unwatched.filter((i) => i.slot === "showing");
-  const main = showing.length ? showing : unwatched.slice(0, 5);
+  const main = showing;
+  const open = Math.max(0, 5 - showing.length);
   const bonus = unwatched.filter((i) => !main.includes(i));
   const recs = unwatched.filter((i) => i.slot === "inbox");
   const seen = useMemo(
@@ -149,7 +150,7 @@ export function FriendView({ view, reload }: { view: ListView; reload: () => Pro
       onClose={() => setAdding(null)}
       onAdded={async (n) => {
         await reload();
-        show(n ? "Sent. They won't know it's you until they've watched it." : "Already on their list");
+        show(n ? "Sent. They won't know it's you until they've watched it." : `${name} already has that one`);
       }}
     />
   );
@@ -266,16 +267,32 @@ export function FriendView({ view, reload }: { view: ListView; reload: () => Pro
             <span>{view.owner.lookingFor}</span>
           </div>
         )}
-        {main.length > 0 ? (
+        {main.length > 0 && (
           <button className="btn block lg" onClick={() => setStage("story")}>
             {lockedBefore ? "Update your picks" : `Pick for ${name}`}
             <span style={{ display: "block", fontSize: 13, fontWeight: 500, opacity: 0.6, marginTop: 2 }}>
               {main.length} {main.length === 1 ? "title" : "titles"} · about a minute
             </span>
           </button>
-        ) : (
-          <div className="card muted center">Nothing on {name}&apos;s list yet. Recommend the first one.</div>
         )}
+      </div>
+
+      {open > 0 && (
+        <div className="fill">
+          <div className="title">{main.length === 0 ? `${name}'s Now Showing is empty.` : `${open} ${open === 1 ? "spot" : "spots"} open in Now Showing.`}</div>
+          <div className="small muted" style={{ marginTop: 4 }}>
+            {main.length === 0 ? `Fill it for them. ` : ""}What you recommend goes straight in. {name} won&apos;t know it was you until they&apos;ve watched it.
+          </div>
+          <div className="slots" aria-hidden>
+            {Array.from({ length: 5 }, (_, k) => {
+              const it = main[k];
+              return it ? <Poster key={k} title={it.title} poster={it.poster} /> : <span key={k} className="slot-empty">+</span>;
+            })}
+          </div>
+          <Ways ways={ways} onPick={recommend} />
+        </div>
+      )}
+      <div>
       </div>
 
       {main.length > 0 && (
@@ -331,10 +348,14 @@ export function FriendView({ view, reload }: { view: ListView; reload: () => Pro
         </>
       )}
 
-      <div className="section">
-        <h2>Recommend something</h2>
-      </div>
-      <Ways ways={ways} onPick={recommend} />
+      {open === 0 && (
+        <>
+          <div className="section">
+            <h2>Recommend something</h2>
+          </div>
+          <Ways ways={ways} onPick={recommend} />
+        </>
+      )}
       <YourTurn view={view} />
       {nameSheet}
       {addSheet}

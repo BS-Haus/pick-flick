@@ -141,7 +141,7 @@ select.input { appearance: none; }
 /* Sheet: positioned by a spring in JS; CSS only fades the backdrop on mount. */
 .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 40; display: flex; align-items: flex-end; justify-content: center; }
 .sheet { background: #161618; border-radius: 22px 22px 0 0; width: 100%; max-width: 540px; padding: 6px 18px calc(24px + env(safe-area-inset-bottom)); max-height: 92dvh; overflow: auto; overscroll-behavior: contain; will-change: transform; }
-.sheet-grab { touch-action: none; cursor: grab; padding-top: 4px; display: grid; gap: 10px; }
+.sheet-grab { position: sticky; top: -6px; z-index: 2; background: #161618; touch-action: none; cursor: grab; padding: 10px 18px 12px; margin: -6px -18px 0; min-height: 32px; display: grid; gap: 10px; }
 .grabber { justify-self: center; width: 38px; height: 5px; border-radius: 999px; background: rgba(255,255,255,.2); }
 
 /* Story: one title at a time */
@@ -214,3 +214,9 @@ select.input { appearance: none; }
   .kernel, .bucket.full { animation: none; }
   @starting-style { .ticket.stamp { transform: none; } }
 }
+
+/* Empty Now Showing: friends fill it */
+.fill { margin-top: 22px; padding: 18px 16px; border-radius: var(--radius); background: linear-gradient(180deg, rgba(150,18,28,.22), var(--surface) 70%); display: grid; gap: 4px; }
+.fill .slots { display: flex; gap: 8px; margin: 14px 0; }
+.fill .slots > * { flex: 1; width: auto; height: auto; aspect-ratio: 2 / 3; }
+.slot-empty { border-radius: 7px; border: 1.5px dashed rgba(255,255,255,.18); display: grid; place-items: center; color: var(--faint); font-size: 20px; }

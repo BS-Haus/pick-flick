@@ -162,7 +162,7 @@ export function Sheet({ title, onClose, children }: { title?: React.ReactNode; o
   useLayoutEffect(() => {
     const paint = (x: number) => {
       if (sheet.current) sheet.current.style.transform = `translateY(${x}px)`;
-      if (bg.current) bg.current.style.opacity = String(Math.max(0, Math.min(1, 1 - x / h())));
+      if (bg.current) bg.current.style.backgroundColor = `rgba(0,0,0,${(0.6 * Math.max(0, Math.min(1, 1 - x / h()))).toFixed(3)})`;
     };
     body.current = new Body(h(), WEIGHTY, paint);
     paint(h());

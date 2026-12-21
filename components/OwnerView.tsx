@@ -20,10 +20,11 @@ const scoreMeta = (i: RankedItem) =>
 /** The owner's profile: a ranked list. Tap a title for its sheet. */
 export function OwnerView({ view, reload }: { view: ListView; reload: () => Promise<void> }) {
   const [kind, setKind] = useState<Kind>("movie");
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<false | "list" | "seen">(false);
   const [open, setOpen] = useState<string | null>(null);
   const [hl, setHl] = useState<string | null>(null);
   const [spinning, setSpinning] = useState(false);
+  const [allSoon, setAllSoon] = useState(false);
   const { toast, show } = useToast();
 
   const live = useMemo(() => view.items.filter((i) => i.kind === kind && !i.watchedAt), [view.items, kind]);
@@ -97,7 +98,7 @@ export function OwnerView({ view, reload }: { view: ListView; reload: () => Prom
         <div className="row between">
           <Avatar name={view.owner.name} />
           <div className="row" style={{ gap: 8 }}>
-            <button className="btn small ghost" onClick={() => setAdding(true)}>+ Add</button>
+            <button className="btn small ghost" onClick={() => setAdding("list")}>+ Add</button>
             <button className="btn small" onClick={share}>Share</button>
           </div>
         </div>
@@ -139,7 +140,7 @@ export function OwnerView({ view, reload }: { view: ListView; reload: () => Prom
       {showing.length === 0 ? (
         <div className="card center stack" style={{ justifyItems: "center" }}>
           <div className="muted">No {kind === "movie" ? "films" : "series"} yet.</div>
-          <button className="btn small" onClick={() => setAdding(true)}>Add your first</button>
+          <button className="btn small" onClick={() => setAdding("list")}>Add your first</button>
         </div>
       ) : (
         <div className="list">
@@ -151,16 +152,26 @@ export function OwnerView({ view, reload }: { view: ListView; reload: () => Prom
 
       <div className="section">
         <h2>Coming Soon</h2>
-        <span className="small muted num">{soon.length}/5</span>
+        <span className="small muted num">{soon.length}</span>
       </div>
       {soon.length === 0 ? (
-        <p className="muted small" style={{ margin: 0 }}>Your next five. The best-scored one moves up when you watch something.</p>
+        <p className="muted small" style={{ margin: 0 }}>Your queue. Whenever a spot opens in Now Showing, the best-scored title here moves up.</p>
       ) : (
-        <div className="list">
-          {soon.map((i) => (
-            <TitleRow key={i.id} title={i.title} poster={i.poster} meta={scoreMeta(i)} onClick={() => setOpen(i.id)} />
-          ))}
-        </div>
+        <>
+          <div className="list">
+            {[...soon]
+              .sort((a, b) => (b.avg ?? 0) - (a.avg ?? 0))
+              .slice(0, allSoon ? undefined : 5)
+              .map((i) => (
+                <TitleRow key={i.id} title={i.title} poster={i.poster} meta={scoreMeta(i)} onClick={() => setOpen(i.id)} />
+              ))}
+          </div>
+          {soon.length > 5 && (
+            <button className="link small" style={{ marginTop: 10 }} onClick={() => setAllSoon(!allSoon)}>
+              {allSoon ? "Show fewer" : `Show all ${soon.length}`}
+            </button>
+          )}
+        </>
       )}
 
       <div className="section">
@@ -168,7 +179,11 @@ export function OwnerView({ view, reload }: { view: ListView; reload: () => Prom
         {recs.length > 0 && <span className="small muted num">{recs.length}</span>}
       </div>
       {recs.length === 0 ? (
-        <p className="muted small" style={{ margin: 0 }}>Friends&apos; suggestions land here, anonymously. Other friends score them too.</p>
+        <p className="muted small" style={{ margin: 0 }}>
+          {showing.length < 5
+            ? "While Now Showing has room, friends' picks go straight in. After that they wait here for you."
+            : "Friends' picks wait here, anonymously, for you to accept or pass."}
+        </p>
       ) : (
         <div className="list">
           {recs.map((i) => (
@@ -183,12 +198,16 @@ export function OwnerView({ view, reload }: { view: ListView; reload: () => Prom
         </div>
       )}
 
-      {watched.length > 0 && (
+      <div className="section">
+        <h2>Watched</h2>
+        <button className="link small" onClick={() => setAdding("seen")}>+ Log what you&apos;ve seen</button>
+      </div>
+      {watched.length === 0 ? (
+        <p className="muted small" style={{ margin: 0 }}>
+          Log films and series you&apos;ve already seen. Rate the ones you loved, so friends know what to recommend.
+        </p>
+      ) : (
         <>
-          <div className="section">
-            <h2>Watched</h2>
-            <span className="small muted num">{watched.length}</span>
-          </div>
           <div className="shelf-x">
             {watched.map((w) => (
               <button key={w.id} className="tile" onClick={() => setOpen(w.id)}>
@@ -259,11 +278,13 @@ export function OwnerView({ view, reload }: { view: ListView; reload: () => Prom
           owner={view.owner.key}
           ownerName={view.owner.name}
           isOwner
+          seen={adding === "seen"}
+          heading={adding === "seen" ? "Films and series you've seen" : undefined}
           ownerTitles={[]}
           onClose={() => setAdding(false)}
           onAdded={async (n) => {
             await reload();
-            show(n ? `Added ${n}` : "Already on your list");
+            show(n ? (adding === "seen" ? `Logged ${n}. Tap one to rate it.` : `Added ${n}`) : "Already on your list");
           }}
         />
       )}
@@ -288,6 +309,8 @@ function ItemSheet({
     onClose();
     patch(item.id, body, msg);
   };
+  // Watching keeps the sheet open: it turns into "How was it?"
+  const watch = () => patch(item.id, { watched: true });
   return (
     <Sheet onClose={onClose}>
       <div className="stack center" style={{ justifyItems: "center", gap: 14 }}>
@@ -324,20 +347,24 @@ function ItemSheet({
         <Watched item={item} patch={patch} show={show} onClose={onClose} />
       ) : (
         <div className="stack" style={{ gap: 8 }}>
-          <button className="btn block lg" onClick={() => act({ watched: true }, "Watched. Now see who to thank.")}>Mark as watched</button>
-          <div className="row" style={{ gap: 8 }}>
-            {item.slot === "showing" && <button className="btn ghost block" onClick={() => act({ slot: "soon" }, "Moved to Coming Soon")}>Move down</button>}
-            {item.slot === "soon" && (
-              <>
-                <button className="btn ghost block" onClick={() => act({ slot: "showing" }, "Now Showing")}>Move up</button>
-                <button className="btn ghost block" onClick={() => act({ slot: "inbox" }, "Benched")}>Bench</button>
-              </>
-            )}
-            {item.slot === "inbox" && <button className="btn ghost block" onClick={() => act({ slot: "soon" }, "Added to Coming Soon")}>Add to Coming Soon</button>}
-            <button className="btn ghost block" onClick={() => act({ deleted: true }, item.slot === "inbox" ? "Passed" : "Removed")}>
-              {item.slot === "inbox" ? "Pass" : "Remove"}
-            </button>
-          </div>
+          {item.slot === "inbox" ? (
+            <>
+              <button className="btn block lg" onClick={() => act({ slot: "soon" }, "Added to your queue")}>Add to my queue</button>
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn ghost block" onClick={watch}>Seen it</button>
+                <button className="btn ghost block" onClick={() => act({ deleted: true }, "Passed")}>Pass</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <button className="btn block lg" onClick={watch}>Mark as watched</button>
+              <div className="row" style={{ gap: 8 }}>
+                {item.slot === "showing" && <button className="btn ghost block" onClick={() => act({ slot: "soon" }, "Moved to Coming Soon")}>Move down</button>}
+                {item.slot === "soon" && <button className="btn ghost block" onClick={() => act({ slot: "showing" }, "Now Showing")}>Move up</button>}
+                <button className="btn ghost block" onClick={() => act({ deleted: true }, "Removed")}>Remove</button>
+              </div>
+            </>
+          )}
         </div>
       )}
     </Sheet>
@@ -378,8 +405,11 @@ function Watched({
   return (
     <div className="stack">
       <div className="stack center" style={{ justifyItems: "center", gap: 6 }}>
-        <span className="eyebrow">Your verdict</span>
+        <span className="eyebrow">{item.myScore ? "Your verdict" : "How was it?"}</span>
         <StarInput value={item.myScore} onChange={(v) => patch(item.id, { myScore: v })} />
+        <span className="small faint">
+          {item.myScore ? "Friends see this, so they can recommend more like it." : "Optional. It helps friends recommend more like it."}
+        </span>
       </div>
       {people.length > 0 && <span className="eyebrow">Who to thank</span>}
       {people.map((p) => (
