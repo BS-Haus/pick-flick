@@ -84,9 +84,9 @@ export function PopcornMeter({ value, onChange }: { value: number | null; onChan
         )}
         {/* bucket */}
         <g clipPath="url(#bucket-front)">
-          <rect x="40" y="110" width="160" height="130" fill="#f3e6c8" />
+          <rect x="40" y="110" width="160" height="130" fill="#f5f5f7" />
           {[0, 1, 2, 3, 4].map((i) => (
-            <path key={i} d={`M${52 + i * 32} 110 L${68 + i * 32} 110 L${70 + i * 22} 240 L${58 + i * 22} 240 Z`} fill="#c0262f" />
+            <path key={i} d={`M${52 + i * 32} 110 L${68 + i * 32} 110 L${70 + i * 22} 240 L${58 + i * 22} 240 Z`} fill="#c4202b" />
           ))}
           <rect x="40" y="110" width="160" height="130" fill="url(#shade)" />
         </g>
@@ -95,7 +95,7 @@ export function PopcornMeter({ value, onChange }: { value: number | null; onChan
           <stop offset=".35" stopColor="#000" stopOpacity="0" />
           <stop offset="1" stopColor="#000" stopOpacity=".32" />
         </linearGradient>
-        <rect x="40" y="106" width="160" height="10" rx="4" fill="#e7d6ad" />
+        <rect x="40" y="106" width="160" height="10" rx="4" fill="#e5e5ea" />
         <text x="120" y="182" textAnchor="middle" className="bucket-num">
           {value ? (Number.isInteger(value) ? value : value.toFixed(1)) : "?"}
         </text>
@@ -116,7 +116,7 @@ export function PopcornMeter({ value, onChange }: { value: number | null; onChan
         <span>Don&apos;t bother</span>
         <span>Must watch</span>
       </div>
-      <div className="verdict board-font">{value ? LABELS[value] : "Drag to fill the bucket"}</div>
+      <div className="verdict">{value ? LABELS[value] : "Drag to fill the bucket"}</div>
     </div>
   );
 }

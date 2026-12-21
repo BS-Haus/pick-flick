@@ -14,6 +14,8 @@ export function AddTitles({
   ownerTitles,
   brief,
   watched = [],
+  initialBecause = "",
+  heading,
   onClose,
   onAdded,
 }: {
@@ -23,6 +25,8 @@ export function AddTitles({
   ownerTitles: string[];
   brief?: string | null;
   watched?: { title: string; score: number | null }[];
+  initialBecause?: string;
+  heading?: string;
   onClose: () => void;
   onAdded: (n: number) => void;
 }) {
@@ -31,7 +35,7 @@ export function AddTitles({
   const [offline, setOffline] = useState(false);
   const [picked, setPicked] = useState<Draft[]>([]);
   const [kind, setKind] = useState<Kind>("movie");
-  const [because, setBecause] = useState("");
+  const [because, setBecause] = useState(initialBecause);
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState("");
   const [error, setError] = useState("");
@@ -99,13 +103,13 @@ export function AddTitles({
   }
 
   return (
-    <Sheet title={isOwner ? "Add to your list" : `Suggest for ${ownerName}`} onClose={onClose}>
+    <Sheet title={heading ?? (isOwner ? "Add to your list" : `Recommend to ${ownerName}`)} onClose={onClose}>
 
         {!isOwner && (brief || watched.length > 0) && (
           <div className="stack" style={{ gap: 8 }}>
             {brief && (
-              <div className="brief">
-                <span className="board-font" style={{ color: "var(--gold)", letterSpacing: ".14em" }}>In the mood for</span>
+              <div className="mood">
+                <span className="eyebrow">In the mood for</span>
                 <span>{brief}</span>
               </div>
             )}
@@ -115,7 +119,7 @@ export function AddTitles({
                 {watched.slice(0, 8).map((w, i) => (
                   <span key={w.title}>
                     {i ? ", " : ""}
-                    <b style={{ color: "var(--cream)" }}>{w.title}</b>
+                    <b style={{ color: "var(--text)" }}>{w.title}</b>
                     {w.score ? ` ★${w.score}` : ""}
                   </span>
                 ))}
@@ -150,7 +154,7 @@ export function AddTitles({
                     {h.extra ? ` · ${h.extra}` : ""}
                   </div>
                 </div>
-                <span className="board-font" style={{ color: "var(--gold)", fontSize: 20 }}>+</span>
+                <span className="icon-btn" aria-hidden>+</span>
               </button>
             ))}
           </div>
@@ -182,12 +186,12 @@ export function AddTitles({
 
         {picked.length > 0 && (
           <div className="stack" style={{ gap: 6 }}>
-            <div className="section-title" style={{ margin: "6px 0 0" }}>
+            <div className="eyebrow" style={{ marginTop: 6 }}>
               {picked.length} to add
             </div>
             {picked.map((p, i) => (
               <div key={p.title} className="check">
-                <Poster title={p.title} poster={p.poster} size="sm" className="mini" />
+                <Poster title={p.title} poster={p.poster} size="sm" />
                 <div style={{ flex: 1 }}>
                   <b>{p.title}</b> <span className="muted small">{p.year ?? ""}</span>
                 </div>

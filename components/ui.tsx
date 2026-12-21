@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Body, Tracker, WEIGHTY, tick } from "@/lib/spring";
 
 export const LABELS: Record<number, string> = {
   0.5: "Skip it",
@@ -20,98 +21,61 @@ function hash(s: string) {
   return h >>> 0;
 }
 
-// Vintage one-sheet palettes: [background, mid, ink]
-const PALETTES = [
-  ["#b5361f", "#e9a23b", "#1b0f0a"],
-  ["#1f4e5f", "#e8c37a", "#0d1a1f"],
-  ["#2d2a5a", "#e46a4b", "#110f26"],
-  ["#d8b04a", "#8c2a1c", "#2a1708"],
-  ["#13463a", "#d9cfae", "#07211b"],
-  ["#6b1c3a", "#f0a868", "#24060f"],
-  ["#e6dcc5", "#c23b22", "#1a1a1a"],
-  ["#20304f", "#d24e3e", "#0b1222"],
-  ["#4a2c19", "#e3b55f", "#1b0e05"],
+// Fallback artwork when there's no poster: a quiet two-tone gradient, never a costume.
+const TONES = [
+  ["#2a0b0f", "#6e1420"],
+  ["#0f1a2a", "#28456e"],
+  ["#1d1428", "#4a2f6b"],
+  ["#10201a", "#2a5a46"],
+  ["#2a1d0c", "#7a5420"],
+  ["#1a1a1d", "#3c3c44"],
 ];
-
-function art(title: string) {
-  const h = hash(title);
-  const [bg, mid, ink] = PALETTES[h % PALETTES.length];
-  const v = (h >> 4) % 4;
-  const angle = (h >> 8) % 360;
-  if (v === 0) // sunburst
-    return `repeating-conic-gradient(from ${angle}deg at 50% 70%, ${mid} 0 6deg, ${bg} 6deg 14deg), ${bg}`;
-  if (v === 1) // big sun over horizon
-    return `radial-gradient(circle at 50% ${40 + (h % 20)}%, ${mid} 0 22%, transparent 22.5%), linear-gradient(transparent 62%, ${ink} 62%), ${bg}`;
-  if (v === 2) // diagonal bands
-    return `repeating-linear-gradient(${angle}deg, ${bg} 0 26px, ${mid} 26px 34px), ${bg}`;
-  return `radial-gradient(circle at 30% 30%, ${mid}, transparent 55%), radial-gradient(circle at 80% 90%, ${ink}, transparent 60%), ${bg}`;
-}
 
 export function Poster({
   title,
-  year,
-  kind,
   poster,
-  size = "lg",
+  size = "sm",
   className = "",
 }: {
   title: string;
-  year?: number | null;
-  kind?: "movie" | "series";
   poster?: string | null;
-  size?: "lg" | "sm";
+  size?: "sm" | "md" | "lg";
   className?: string;
 }) {
-  if (poster)
-    return (
-      <div className={`poster ${className}`}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={poster} alt={title} draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-        {size === "lg" && kind && (
-          <span className="chip" style={{ position: "absolute", top: 10, left: 10, zIndex: 2 }}>
-            {kind === "series" ? "Series" : "Film"}
-            {year ? ` · ${year}` : ""}
-          </span>
-        )}
-      </div>
-    );
-  const fs = size === "sm" ? 11 : Math.max(26, Math.min(44, 300 / Math.max(6, title.length)));
+  const [a, b] = TONES[hash(title) % TONES.length];
+  const fs = size === "sm" ? 8 : size === "md" ? 14 : 22;
   return (
-    <div className={`poster ${className}`}>
-      <div className="art" style={{ background: art(title) }} />
-      {size === "lg" && <div className="bars" />}
-      <div
-        style={{
-          position: "absolute",
-          inset: size === "sm" ? "4px" : "14% 14px 12%",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "flex-end",
-          zIndex: 2,
-        }}
-      >
-        {size === "lg" && kind && (
-          <span className="chip" style={{ alignSelf: "flex-start", marginBottom: "auto" }}>
-            {kind === "series" ? "Series" : "Film"}
-            {year ? ` · ${year}` : ""}
-          </span>
-        )}
-        <div className="ptitle" style={{ fontSize: fs }}>
-          {title}
-        </div>
-      </div>
+    <div className={`art ${size} ${className}`} style={poster ? undefined : { background: `linear-gradient(160deg, ${b}, ${a})` }}>
+      {poster ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={poster} alt={title} draggable={false} loading="lazy" />
+      ) : (
+        <div className="gen" style={{ fontSize: fs }}>{title}</div>
+      )}
+    </div>
+  );
+}
+
+export function Avatar({ name }: { name: string }) {
+  return <div className="avatar" aria-hidden>{name.trim()[0]?.toUpperCase() ?? "?"}</div>;
+}
+
+export function Ticket({ value, label, stamp }: { value: React.ReactNode; label: React.ReactNode; stamp?: boolean }) {
+  return (
+    <div className={`ticket ${stamp ? "stamp" : ""}`}>
+      <span className="big">{value}</span>
+      <span className="lbl">{label}</span>
     </div>
   );
 }
 
 /** Half-star display. */
-export function StarRow({ value, size = 18 }: { value: number; size?: number }) {
+export function StarRow({ value, size = 14 }: { value: number; size?: number }) {
   return (
-    <span aria-label={`${value} out of 5`} style={{ display: "inline-flex", gap: 2 }}>
-      {[1, 2, 3, 4, 5].map((n) => {
-        const fill = Math.max(0, Math.min(1, value - (n - 1)));
-        return <Star key={n} fill={fill} size={size} />;
-      })}
+    <span aria-label={`${value} out of 5`} style={{ display: "inline-flex", gap: 1, verticalAlign: "-2px" }}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star key={n} fill={Math.max(0, Math.min(1, value - (n - 1)))} size={size} />
+      ))}
     </span>
   );
 }
@@ -122,14 +86,11 @@ function Star({ fill, size }: { fill: number; size: number }) {
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
       <defs>
         <linearGradient id={id}>
-          <stop offset={`${fill * 100}%`} stopColor="var(--gold-2)" />
-          <stop offset={`${fill * 100}%`} stopColor="rgba(243,230,200,.18)" />
+          <stop offset={`${fill * 100}%`} stopColor="var(--accent)" />
+          <stop offset={`${fill * 100}%`} stopColor="rgba(255,255,255,.16)" />
         </linearGradient>
       </defs>
-      <path
-        fill={`url(#${id})`}
-        d="M12 2.5l2.9 6.1 6.6.8-4.9 4.5 1.3 6.6L12 17.2l-5.9 3.3 1.3-6.6-4.9-4.5 6.6-.8z"
-      />
+      <path fill={`url(#${id})`} d="M12 2.5l2.9 6.1 6.6.8-4.9 4.5 1.3 6.6L12 17.2l-5.9 3.3 1.3-6.6-4.9-4.5 6.6-.8z" />
     </svg>
   );
 }
@@ -137,22 +98,14 @@ function Star({ fill, size }: { fill: number; size: number }) {
 /** Tap a star; tap its left half for a half-star. */
 export function StarInput({ value, onChange }: { value: number | null; onChange: (v: number) => void }) {
   return (
-    <div className="stars-input" role="radiogroup" aria-label="Your score out of 5">
+    <div role="radiogroup" aria-label="Your score out of 5" style={{ display: "flex", gap: 4 }}>
       {[1, 2, 3, 4, 5].map((n) => {
         const fill = value ? Math.max(0, Math.min(1, value - (n - 1))) : 0;
         return (
           <span key={n} style={{ position: "relative", display: "inline-block" }}>
-            <Star fill={fill} size={46} />
-            <button
-              aria-label={`${n - 0.5} stars`}
-              onClick={() => onChange(n - 0.5)}
-              style={{ position: "absolute", inset: "0 50% 0 0", background: "none", border: 0 }}
-            />
-            <button
-              aria-label={`${n} stars`}
-              onClick={() => onChange(n)}
-              style={{ position: "absolute", inset: "0 0 0 50%", background: "none", border: 0 }}
-            />
+            <Star fill={fill} size={40} />
+            <button aria-label={`${n - 0.5} stars`} onClick={() => { tick(); onChange(n - 0.5); }} style={{ position: "absolute", inset: "0 50% 0 0", background: "none", border: 0 }} />
+            <button aria-label={`${n} stars`} onClick={() => { tick(); onChange(n); }} style={{ position: "absolute", inset: "0 0 0 50%", background: "none", border: 0 }} />
           </span>
         );
       })}
@@ -160,167 +113,74 @@ export function StarInput({ value, onChange }: { value: number | null; onChange:
   );
 }
 
-/** iPod-style Cover Flow. Drag tracks the finger 1:1; a flick carries momentum; arrows and keys work too. */
-export function CoverFlow<T extends { id: string; title: string; year?: number | null; kind?: "movie" | "series"; poster?: string | null }>({
-  items,
-  index,
-  onIndex,
-  badge,
-  spinning,
+/** A list row: rank, artwork, title + meta, trailing slot. */
+export function TitleRow({
+  rank,
+  title,
+  poster,
+  meta,
+  trailing,
+  onClick,
+  highlight,
 }: {
-  items: T[];
-  index: number;
-  onIndex: (i: number) => void;
-  badge?: (item: T, i: number) => React.ReactNode;
-  spinning?: boolean;
+  rank?: React.ReactNode;
+  title: string;
+  poster?: string | null;
+  meta?: React.ReactNode;
+  trailing?: React.ReactNode;
+  onClick?: () => void;
+  highlight?: boolean;
 }) {
-  const slots = useRef<(HTMLDivElement | null)[]>([]);
-  const g = useRef<{ x0: number; i0: number; pos: number; tick: number; moved: boolean; samples: { x: number; t: number }[] } | null>(null);
-  const dragged = useRef(false);
-  const mounted = useRef(false);
-  const max = items.length - 1;
-  const clamp = useCallback((i: number) => Math.max(0, Math.min(max, i)), [max]);
-
-  // Write transforms straight onto each cover: no React render per pointer move.
-  const place = useCallback(
-    (pos: number, live: boolean) => {
-      slots.current.forEach((el, i) => {
-        if (!el) return;
-        const off = i - pos;
-        const a = Math.abs(off);
-        el.style.visibility = a > 5.5 ? "hidden" : "";
-        const side = Math.sign(off);
-        const x = a < 1 ? off * 120 : side * (120 + (a - 1) * 46);
-        const rot = a < 1 ? -off * 60 : -side * 60;
-        const z = a < 1 ? 80 - a * 140 : -60 - a * 10;
-        el.style.transform = `translateX(${x}px) translateZ(${z}px) rotateY(${rot}deg)`;
-        el.style.zIndex = String(100 - Math.round(a * 10));
-        el.style.filter = a > 0.5 ? `brightness(${1 - Math.min(0.55, a * 0.18)})` : "";
-        el.style.transition = live ? "none" : "";
-      });
-    },
-    [],
-  );
-
-  useLayoutEffect(() => {
-    if (g.current) return;
-    place(index, !mounted.current); // first paint lands in place, no fly-in
-    mounted.current = true;
-  }, [index, items, place]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.closest("input, textarea, select")) return;
-      if (e.key === "ArrowLeft") onIndex(clamp(index - 1));
-      if (e.key === "ArrowRight") onIndex(clamp(index + 1));
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [index, onIndex, clamp]);
-
-  function end(e: React.PointerEvent) {
-    const d = g.current;
-    g.current = null;
-    if (!d || !d.moved) return;
-    dragged.current = true;
-    setTimeout(() => (dragged.current = false), 0);
-    // Velocity over the last ~100ms, in covers per ms; project ~200ms of momentum.
-    const s = d.samples.filter((p) => e.timeStamp - p.t < 100);
-    const v = s.length > 1 ? (s[s.length - 1].x - s[0].x) / Math.max(1, s[s.length - 1].t - s[0].t) / 110 : 0;
-    const target = clamp(Math.round(d.pos - v * 200));
-    place(d.pos, true);
-    requestAnimationFrame(() => (target === index ? place(index, false) : onIndex(target)));
-  }
-
+  const Tag = onClick ? "button" : "div";
   return (
-    <>
-      <div
-        className={`flow ${spinning ? "spin" : ""}`}
-        onPointerDown={(e) => {
-          if (spinning) return;
-          g.current = { x0: e.clientX, i0: index, pos: index, tick: index, moved: false, samples: [{ x: e.clientX, t: e.timeStamp }] };
-        }}
-        onPointerMove={(e) => {
-          const d = g.current;
-          if (!d) return;
-          const dx = e.clientX - d.x0;
-          if (!d.moved) {
-            if (Math.abs(dx) < 6) return;
-            d.moved = true;
-            (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-          }
-          let pos = d.i0 - dx / 110;
-          if (pos < 0) pos *= 0.2; // rubber-band past the ends
-          if (pos > max) pos = max + (pos - max) * 0.2;
-          d.pos = pos;
-          d.samples.push({ x: e.clientX, t: e.timeStamp });
-          if (d.samples.length > 6) d.samples.shift();
-          const r = clamp(Math.round(pos));
-          if (r !== d.tick) {
-            d.tick = r;
-            navigator.vibrate?.(4); // click-wheel tick as each cover passes
-          }
-          place(pos, true);
-        }}
-        onPointerUp={end}
-        onPointerCancel={end}
-      >
-        {items.map((it, i) => (
-          <div
-            key={it.id}
-            ref={(el) => {
-              slots.current[i] = el;
-            }}
-            className="slot"
-            onClick={() => !dragged.current && i !== index && onIndex(i)}
-          >
-            {badge?.(it, i)}
-            <Poster title={it.title} year={it.year} kind={it.kind} poster={it.poster} />
-            <div className="reflect">
-              <Poster title={it.title} kind={it.kind} poster={it.poster} />
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="flow-nav">
-        <button className="arrow" aria-label="Previous" onClick={() => onIndex(clamp(index - 1))} disabled={index === 0}>
-          ‹
-        </button>
-        <span className="count">
-          {items.length ? index + 1 : 0} / {items.length}
-        </span>
-        <button className="arrow" aria-label="Next" onClick={() => onIndex(clamp(index + 1))} disabled={index >= max}>
-          ›
-        </button>
-      </div>
-    </>
+    <Tag className={`row-item ${highlight ? "hl" : ""}`} onClick={onClick} style={rank === undefined ? { gridTemplateColumns: "auto 1fr auto" } : undefined}>
+      {rank !== undefined && <span className="rank">{rank}</span>}
+      <Poster title={title} poster={poster} />
+      <span className="meta">
+        <b>{title}</b>
+        {meta && <span>{meta}</span>}
+      </span>
+      <span>{trailing ?? (onClick ? <span className="faint">›</span> : null)}</span>
+    </Tag>
   );
 }
 
 /**
- * Bottom sheet. Slides up on the iOS sheet curve; drag the top strip down to dismiss
- * (past 40% of its height, or a quick flick). Escape and the backdrop close it too.
+ * Bottom sheet on a spring. It rises on mount; drag the top strip and it follows the
+ * finger 1:1; let go and it carries your flick. It closes when it would coast past 40%
+ * of its height (x + v·m/c), otherwise springs home. Escape and the backdrop close it.
  */
-export function Sheet({ title, onClose, children }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode }) {
+export function Sheet({ title, onClose, children }: { title?: React.ReactNode; onClose: () => void; children: React.ReactNode }) {
   const sheet = useRef<HTMLDivElement>(null);
   const bg = useRef<HTMLDivElement>(null);
-  const d = useRef<{ y0: number; dy: number; samples: { y: number; t: number }[] } | null>(null);
-  const done = useRef(false);
+  const body = useRef<Body | null>(null);
+  const drag = useRef<{ y0: number; x0: number } | null>(null);
+  const track = useRef(new Tracker());
+  const closing = useRef(false);
+  const h = () => sheet.current?.offsetHeight || 600;
 
-  const close = useCallback(() => {
-    if (done.current) return;
-    done.current = true;
-    const el = sheet.current;
-    if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return onClose();
-    el.style.transition = "";
-    el.style.transform = "";
-    if (bg.current) bg.current.style.opacity = "";
-    el.dataset.closing = "";
-    bg.current!.dataset.closing = "";
-    const fin = () => onClose();
-    el.addEventListener("transitionend", fin, { once: true });
-    setTimeout(fin, 520);
-  }, [onClose]);
+  useLayoutEffect(() => {
+    const paint = (x: number) => {
+      if (sheet.current) sheet.current.style.transform = `translateY(${x}px)`;
+      if (bg.current) bg.current.style.opacity = String(Math.max(0, Math.min(1, 1 - x / h())));
+    };
+    body.current = new Body(h(), WEIGHTY, paint);
+    paint(h());
+    body.current.to(0);
+    return () => body.current?.stop();
+  }, []);
+
+  const close = useCallback(
+    (v = 0) => {
+      if (closing.current) return;
+      closing.current = true;
+      const b = body.current;
+      if (!b) return onClose();
+      b.onRest = onClose;
+      b.to(h() + 24, Math.max(v, 0));
+    },
+    [onClose],
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
@@ -329,55 +189,44 @@ export function Sheet({ title, onClose, children }: { title: React.ReactNode; on
   }, [close]);
 
   function release(e: React.PointerEvent) {
-    const s = d.current;
-    d.current = null;
-    const el = sheet.current;
-    if (!s || !el) return;
-    const pts = s.samples.filter((p) => e.timeStamp - p.t < 100);
-    const v = pts.length > 1 ? (pts[pts.length - 1].y - pts[0].y) / Math.max(1, pts[pts.length - 1].t - pts[0].t) : 0;
-    if (s.dy > el.offsetHeight * 0.4 || (v > 0.5 && s.dy > 10)) return close();
-    // Didn't make it: snap back quickly.
-    el.style.transition = "transform 250ms var(--ease-out)";
-    el.style.transform = "";
-    if (bg.current) {
-      bg.current.style.transition = "opacity 250ms var(--ease-out)";
-      bg.current.style.opacity = "";
-    }
+    const d = drag.current;
+    drag.current = null;
+    const b = body.current;
+    if (!d || !b) return;
+    const v = track.current.velocity(e.timeStamp);
+    if (b.projected(v) > h() * 0.4) close(v);
+    else b.to(0, v);
   }
 
   return (
-    <div ref={bg} className="sheet-bg" onClick={close}>
-      <div ref={sheet} className="sheet stack" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+    <div ref={bg} className="sheet-bg" onClick={() => close()}>
+      <div ref={sheet} className="sheet stack" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ transform: "translateY(100%)" }}>
         <div
           className="sheet-grab"
           onPointerDown={(e) => {
             if ((e.target as HTMLElement).closest("button, a, input")) return;
-            d.current = { y0: e.clientY, dy: 0, samples: [{ y: e.clientY, t: e.timeStamp }] };
+            drag.current = { y0: e.clientY, x0: body.current?.x ?? 0 };
+            track.current.reset();
+            track.current.add(e.clientY, e.timeStamp);
             e.currentTarget.setPointerCapture(e.pointerId);
           }}
           onPointerMove={(e) => {
-            const s = d.current;
-            const el = sheet.current;
-            if (!s || !el) return;
-            const raw = e.clientY - s.y0;
-            s.dy = raw < 0 ? raw * 0.2 : raw; // resist dragging up
-            s.samples.push({ y: e.clientY, t: e.timeStamp });
-            if (s.samples.length > 6) s.samples.shift();
-            el.style.transition = "none";
-            el.style.transform = `translateY(${s.dy}px)`;
-            if (bg.current) {
-              bg.current.style.transition = "none";
-              bg.current.style.opacity = String(1 - Math.max(0, s.dy) / el.offsetHeight);
-            }
+            const d = drag.current;
+            if (!d || !body.current) return;
+            const raw = d.x0 + e.clientY - d.y0;
+            track.current.add(e.clientY, e.timeStamp);
+            body.current.set(raw < 0 ? raw * 0.2 : raw); // rubber-band upward
           }}
           onPointerUp={release}
           onPointerCancel={release}
         >
           <span className="grabber" aria-hidden />
-          <div className="row between">
-            <div className="board-font" style={{ fontSize: 24, color: "var(--gold)" }}>{title}</div>
-            <button className="link" onClick={close}>Close</button>
-          </div>
+          {title !== undefined && (
+            <div className="row between">
+              <div className="title">{title}</div>
+              <button className="icon-btn" aria-label="Close" onClick={() => close()}>✕</button>
+            </div>
+          )}
         </div>
         {children}
       </div>

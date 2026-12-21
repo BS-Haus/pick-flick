@@ -2,32 +2,29 @@
 import { Poster } from "./ui";
 import { SignIn } from "./SignIn";
 
-const FAN = ["The Long Goodbye", "Night Train", "Paper Moon", "Solaris"];
+const STACK = ["Solaris", "Paper Moon", "Night Train"];
 
 export function Landing() {
   return (
     <>
-      <div className="marquee">
-        <div className="kicker">NOW SHOWING</div>
-        <h1>Pick Flick</h1>
+      <div className="hero">
+        <div className="eyebrow">Pick Flick</div>
+        <h1 className="display">Your friends pick what you watch next.</h1>
+        <p>Put up your watchlist. Five friends score it. The best one rises to the top.</p>
       </div>
-      <div className="fan" aria-hidden>
-        {FAN.map((t, i) => (
-          <div key={t} className="fan-card" style={{ transform: `translateX(-50%) rotate(${(i - 1.5) * 9}deg) translateY(${Math.abs(i - 1.5) * 10}px)`, left: `${30 + i * 13}%` }}>
-            <Poster title={t} />
+      <div className="stack-art" aria-hidden>
+        {STACK.map((t, i) => (
+          <div key={t} style={{ position: "absolute", top: 0, left: "50%", transform: `translateX(-50%) translateX(${(i - 1) * 78}px) rotate(${(i - 1) * 7}deg) translateY(${Math.abs(i - 1) * 14}px)`, zIndex: i === 1 ? 2 : 1 }}>
+            <Poster title={t} size="md" />
           </div>
         ))}
       </div>
-      <div className="letterboard center" style={{ marginBottom: 18 }}>
-        <div className="l2">Your friends pick</div>
-        <div className="l1">What you watch next</div>
-      </div>
       <ol className="steps">
-        <li><b>Put up your watchlist.</b> Search it, or snap a photo of it.</li>
-        <li><b>Send it to friends.</b> They score each title out of 5 in about a minute.</li>
-        <li><b>Watch the winner.</b> You find out who recommended it after you&apos;ve seen it.</li>
+        <li><span className="n">1</span><span><b>Add your watchlist.</b> Search, or drop in screenshots.</span></li>
+        <li><span className="n">2</span><span><b>Share one link.</b> Friends score your top five in a minute.</span></li>
+        <li><span className="n">3</span><span><b>Watch the winner.</b> Who picked it stays secret until you&apos;ve seen it.</span></li>
       </ol>
-      <div className="panel">
+      <div className="card">
         <SignIn cta="Start my list" onDone={(u) => (location.href = `/u/${u.name_key}`)} />
       </div>
     </>

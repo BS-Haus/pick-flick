@@ -3,67 +3,82 @@ import { useEffect, useMemo, useState } from "react";
 import type { ListView } from "@/lib/view";
 import type { RankedItem } from "@/lib/data";
 import { AddTitles } from "./AddTitles";
-import { CoverFlow, Poster, StarRow, StarInput, api, imdbUrl, useToast } from "./ui";
+import { Avatar, Poster, Sheet, StarInput, StarRow, Ticket, TitleRow, api, imdbUrl, useToast } from "./ui";
+import { tick } from "@/lib/spring";
 
 type Kind = "movie" | "series";
 
+const scoreMeta = (i: RankedItem) =>
+  i.avg !== null ? (
+    <>
+      <span className="score-pill">★ {i.avg}</span> · {i.ratings.length} {i.ratings.length === 1 ? "score" : "scores"}
+    </>
+  ) : (
+    "No scores yet"
+  );
+
+/** The owner's profile: a ranked list. Tap a title for its sheet. */
 export function OwnerView({ view, reload }: { view: ListView; reload: () => Promise<void> }) {
   const [kind, setKind] = useState<Kind>("movie");
-  const [index, setIndex] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [hl, setHl] = useState<string | null>(null);
   const [spinning, setSpinning] = useState(false);
   const { toast, show } = useToast();
 
   const live = useMemo(() => view.items.filter((i) => i.kind === kind && !i.watchedAt), [view.items, kind]);
-  const upNext = live.filter((i) => i.slot === "showing");
+  const showing = live.filter((i) => i.slot === "showing");
   const soon = live.filter((i) => i.slot === "soon");
   const recs = live.filter((i) => i.slot === "inbox");
   const watched = useMemo(
     () => view.items.filter((i) => i.watchedAt).sort((a, b) => (b.watchedAt ?? "").localeCompare(a.watchedAt ?? "")),
     [view.items],
   );
-  const current = upNext[Math.min(index, upNext.length - 1)];
+  const openItem = view.items.find((i) => i.id === open) ?? null;
   const unread = view.inbox.filter((m) => m.unread).length;
-  const shareUrl = typeof window !== "undefined" ? `${location.origin}/u/${view.owner.key}` : "";
 
-  useEffect(() => setIndex(0), [kind]);
   useEffect(() => {
     if (unread) api("/api/inbox", "POST").catch(() => {});
   }, [unread]);
 
   async function share() {
-    const text = `Help me pick what to watch next 🍿 Score my list on Pick Flick:`;
+    const url = `${location.origin}/u/${view.owner.key}`;
+    const text = "Help me pick what to watch next. Score my top 5 on Pick Flick:";
     if (navigator.share) {
       try {
-        await navigator.share({ title: "Pick Flick", text, url: shareUrl });
+        await navigator.share({ title: "Pick Flick", text, url });
         return;
       } catch {}
     }
-    await navigator.clipboard.writeText(`${text} ${shareUrl}`);
+    await navigator.clipboard.writeText(`${text} ${url}`);
     show("Link copied. Send it to your friends.");
   }
 
-  // Spin the flow and land on a random title; higher scores are likelier.
+  // Run a highlight down the list, slowing like a wheel, and land on a weighted pick.
   function surprise() {
-    if (upNext.length < 2) return;
-    const weights = upNext.map((i) => Math.pow((i.avg ?? 2.5) + 0.5, 2));
+    if (showing.length < 2 || spinning) return;
+    const weights = showing.map((i) => Math.pow((i.avg ?? 2.5) + 0.5, 2));
     let r = Math.random() * weights.reduce((a, b) => a + b, 0);
     let target = 0;
     for (; target < weights.length - 1; target++) if ((r -= weights[target]) <= 0) break;
     setSpinning(true);
-    let steps = upNext.length * 2 + target - index;
-    let i = index;
-    const tick = () => {
-      i = (i + 1) % upNext.length;
-      setIndex(i);
-      if (--steps > 0) setTimeout(tick, 60 + Math.max(0, 14 - steps) * 22);
+    let steps = showing.length * 2 + target;
+    let i = -1;
+    const step = () => {
+      i = (i + 1) % showing.length;
+      setHl(showing[i].id);
+      tick(4);
+      if (--steps >= 0) setTimeout(step, 55 + Math.max(0, 8 - steps) * 38);
       else {
-        setIndex(target);
-        setSpinning(false);
-        navigator.vibrate?.([10, 40, 20]);
+        tick([10, 40, 20]);
+        setTimeout(() => {
+          setSpinning(false);
+          setHl(null);
+          setOpen(showing[target].id);
+        }, 420);
       }
     };
-    tick();
+    step();
   }
 
   async function patch(id: string, body: object, msg?: string) {
@@ -78,21 +93,33 @@ export function OwnerView({ view, reload }: { view: ListView; reload: () => Prom
 
   return (
     <>
-      <div className="marquee">
-        <div className="kicker">PICK FLICK · NOW SHOWING</div>
-        <h1>{view.owner.name}&apos;s list</h1>
+      <div className="profile">
+        <div className="row between">
+          <Avatar name={view.owner.name} />
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn small ghost" onClick={() => setAdding(true)}>+ Add</button>
+            <button className="btn small" onClick={share}>Share</button>
+          </div>
+        </div>
+        <div>
+          <h1 className="display" style={{ fontSize: 32 }}>{view.owner.name}</h1>
+          <div className="stats" style={{ marginTop: 8 }}>
+            <div><b className="num">{view.items.filter((i) => !i.watchedAt).length}</b><span>to watch</span></div>
+            <div><b className="num">{watched.length}</b><span>watched</span></div>
+            <div><b className="num">{view.raters}</b><span>{view.raters === 1 ? "friend picking" : "friends picking"}</span></div>
+          </div>
+        </div>
+        <Mood
+          value={view.owner.lookingFor}
+          onSave={async (t) => {
+            await api("/api/profile", "POST", { lookingFor: t });
+            await reload();
+            show("Saved. Friends will see it.");
+          }}
+        />
       </div>
 
-      <div className="sharebar">
-        <span className="small muted">
-          {view.raters ? `${view.raters} friend${view.raters === 1 ? "" : "s"} scored your list` : "Get your friends' picks in a minute"}
-        </span>
-        <button className="btn small" onClick={share}>Share my list ↗</button>
-      </div>
-
-      <Brief value={view.owner.lookingFor} onSave={async (t) => { await api("/api/profile", "POST", { lookingFor: t }); await reload(); show("Saved. Friends will see it."); }} />
-
-      <div className="row between" style={{ marginTop: 14 }}>
+      <div className="row between" style={{ marginTop: 22 }}>
         <div className="seg" role="tablist">
           {(["movie", "series"] as const).map((k) => (
             <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>
@@ -100,77 +127,93 @@ export function OwnerView({ view, reload }: { view: ListView; reload: () => Prom
             </button>
           ))}
         </div>
-        <button className="btn small" onClick={() => setAdding(true)}>+ Add</button>
+        <button className="btn small ghost" onClick={surprise} disabled={showing.length < 2 || spinning}>
+          Surprise me
+        </button>
       </div>
 
-      <div className="section-title">Now Showing <span className="muted small">{upNext.length}/5</span></div>
-      {upNext.length === 0 ? (
-        <div className="letterboard center" style={{ margin: "22px 0" }}>
-          <div className="l1">No {kind === "movie" ? "films" : "series"} yet</div>
-          <div className="l2">Add a few, then send it to friends</div>
+      <div className="section">
+        <h2>Now Showing</h2>
+        <span className="small muted num">{showing.length}/5</span>
+      </div>
+      {showing.length === 0 ? (
+        <div className="card center stack" style={{ justifyItems: "center" }}>
+          <div className="muted">No {kind === "movie" ? "films" : "series"} yet.</div>
+          <button className="btn small" onClick={() => setAdding(true)}>Add your first</button>
         </div>
       ) : (
-        <>
-          <CoverFlow
-            items={upNext}
-            index={Math.min(index, upNext.length - 1)}
-            onIndex={setIndex}
-            spinning={spinning}
-            badge={(it, i) => (it.avg !== null ? <span className="rank-no">#{i + 1}</span> : null)}
-          />
-          {current && !spinning && (
-            <Details
-              item={current}
-              onWatched={() => patch(current.id, { watched: true }, "Watched! See who recommended it below.")}
-              onDown={() => patch(current.id, { slot: "soon" }, "Moved to Coming Soon")}
-              onRemove={() => patch(current.id, { deleted: true }, "Removed")}
+        <div className="list">
+          {showing.map((i, n) => (
+            <TitleRow key={i.id} rank={n + 1} title={i.title} poster={i.poster} meta={scoreMeta(i)} highlight={hl === i.id} onClick={() => !spinning && setOpen(i.id)} />
+          ))}
+        </div>
+      )}
+
+      <div className="section">
+        <h2>Coming Soon</h2>
+        <span className="small muted num">{soon.length}/5</span>
+      </div>
+      {soon.length === 0 ? (
+        <p className="muted small" style={{ margin: 0 }}>Your next five. The best-scored one moves up when you watch something.</p>
+      ) : (
+        <div className="list">
+          {soon.map((i) => (
+            <TitleRow key={i.id} title={i.title} poster={i.poster} meta={scoreMeta(i)} onClick={() => setOpen(i.id)} />
+          ))}
+        </div>
+      )}
+
+      <div className="section">
+        <h2>Recommended to you</h2>
+        {recs.length > 0 && <span className="small muted num">{recs.length}</span>}
+      </div>
+      {recs.length === 0 ? (
+        <p className="muted small" style={{ margin: 0 }}>Friends&apos; suggestions land here, anonymously. Other friends score them too.</p>
+      ) : (
+        <div className="list">
+          {recs.map((i) => (
+            <TitleRow
+              key={i.id}
+              title={i.title}
+              poster={i.poster}
+              meta={i.because ? <>If you liked {i.because}</> : scoreMeta(i)}
+              onClick={() => setOpen(i.id)}
             />
-          )}
-          <div className="row" style={{ marginTop: 12 }}>
-            <button className="btn ghost block" onClick={surprise} disabled={upNext.length < 2 || spinning}>
-              🎲 Surprise me
-            </button>
+          ))}
+        </div>
+      )}
+
+      {watched.length > 0 && (
+        <>
+          <div className="section">
+            <h2>Watched</h2>
+            <span className="small muted num">{watched.length}</span>
+          </div>
+          <div className="shelf-x">
+            {watched.map((w) => (
+              <button key={w.id} className="tile" onClick={() => setOpen(w.id)}>
+                <Poster title={w.title} poster={w.poster} size="md" />
+                <b>{w.title}</b>
+                {w.myScore ? <StarRow value={w.myScore} size={11} /> : <span className="small faint">Rate it</span>}
+              </button>
+            ))}
           </div>
         </>
       )}
 
-      <Shelf
-        title="Coming Soon"
-        count={`${soon.length}/5`}
-        empty="Your next 5. The best-scored one moves up when you watch something."
-        items={soon}
-        actions={(i) => (
-          <>
-            <button className="btn small" onClick={() => patch(i.id, { slot: "showing" }, "Now Showing")}>▲ Now Showing</button>
-            <button className="link small" onClick={() => patch(i.id, { slot: "inbox" })}>Bench</button>
-          </>
-        )}
-      />
-      <Shelf
-        title="Recommendations"
-        count={recs.length ? String(recs.length) : ""}
-        empty="Friends' suggestions land here, anonymously. Their friends score them too."
-        items={recs}
-        actions={(i) => (
-          <>
-            <button className="btn small" onClick={() => patch(i.id, { slot: "soon" }, "Added to Coming Soon")}>▲ Coming Soon</button>
-            <button className="link small" onClick={() => patch(i.id, { deleted: true }, "Passed")}>Pass</button>
-          </>
-        )}
-      />
-
       {view.inbox.length > 0 && (
         <>
-          <div className="section-title">
-            Thank-yous {unread > 0 && <span className="badge">{unread}</span>}
+          <div className="section">
+            <h2>Thank-yous</h2>
+            {unread > 0 && <span className="badge">{unread} new</span>}
           </div>
           <div className="stack" style={{ gap: 8 }}>
             {view.inbox.slice(0, 6).map((m) => (
-              <div key={m.id} className="panel" style={{ padding: 12 }}>
+              <div key={m.id} className="card" style={{ padding: 14 }}>
                 <div className="small muted">
-                  <a href={`/u/${m.fromKey}`}>{m.from}</a> watched {m.title ? <b>{m.title}</b> : "something"} because of you
+                  <a href={`/u/${m.fromKey}`}>{m.from}</a> watched {m.title ? <b style={{ color: "var(--text)" }}>{m.title}</b> : "something"} because of you
                 </div>
-                <div className="note" style={{ marginTop: 6 }}>“{m.body}”</div>
+                <div className="note" style={{ marginTop: 8 }}>“{m.body}”</div>
               </div>
             ))}
           </div>
@@ -179,33 +222,25 @@ export function OwnerView({ view, reload }: { view: ListView; reload: () => Prom
 
       {view.friends.length > 0 && (
         <>
-          <div className="section-title">Return the favour</div>
-          <div className="stack" style={{ gap: 8 }}>
+          <div className="section">
+            <h2>Return the favour</h2>
+          </div>
+          <div className="list">
             {view.friends.map((f) => (
-              <a key={f.name_key} href={`/u/${f.name_key}`} className="panel row between" style={{ padding: 12, textDecoration: "none" }}>
-                <span>
+              <a key={f.name_key} href={`/u/${f.name_key}`} className="row-item" style={{ gridTemplateColumns: "auto 1fr auto", textDecoration: "none" }}>
+                <span className="avatar" style={{ width: 36, height: 36, fontSize: 15 }}>{f.name[0]?.toUpperCase()}</span>
+                <span className="meta">
                   <b>{f.name}</b>
-                  <span className="muted small"> · {f.theyRatedMine && !f.iRatedTheirs ? "scored yours, score theirs" : f.toRate ? `${f.toRate} to score` : "all caught up"}</span>
+                  <span>{f.theyRatedMine && !f.iRatedTheirs ? "Picked for you. Pick for them." : f.toRate ? `${f.toRate} to score` : "All caught up"}</span>
                 </span>
-                <span style={{ color: "var(--gold)" }}>›</span>
+                <span className="faint">›</span>
               </a>
             ))}
           </div>
         </>
       )}
 
-      {watched.length > 0 && (
-        <>
-          <div className="section-title">Watched</div>
-          <div className="stack" style={{ gap: 10 }}>
-            {watched.map((w) => (
-              <WatchedRow key={w.id} item={w} onPatch={patch} show={show} />
-            ))}
-          </div>
-        </>
-      )}
-
-      <div className="center" style={{ marginTop: 30 }}>
+      <div className="center" style={{ marginTop: 34 }}>
         <button
           className="link small"
           onClick={async () => {
@@ -216,6 +251,8 @@ export function OwnerView({ view, reload }: { view: ListView; reload: () => Prom
           Sign out
         </button>
       </div>
+
+      {openItem && <ItemSheet key={openItem.id} item={openItem} onClose={() => setOpen(null)} patch={patch} show={show} />}
 
       {adding && (
         <AddTitles
@@ -235,74 +272,102 @@ export function OwnerView({ view, reload }: { view: ListView; reload: () => Prom
   );
 }
 
-function Details({ item, onWatched, onDown, onRemove }: { item: RankedItem; onWatched: () => void; onDown: () => void; onRemove: () => void }) {
+function ItemSheet({
+  item,
+  onClose,
+  patch,
+  show,
+}: {
+  item: RankedItem;
+  onClose: () => void;
+  patch: (id: string, body: object, msg?: string) => Promise<void>;
+  show: (m: string) => void;
+}) {
   const notes = item.ratings.filter((r) => r.note);
+  const act = (body: object, msg: string) => {
+    onClose();
+    patch(item.id, body, msg);
+  };
   return (
-    <div className="panel stack" style={{ gap: 10 }}>
-      <div className="row between" style={{ alignItems: "flex-start" }}>
+    <Sheet onClose={onClose}>
+      <div className="stack center" style={{ justifyItems: "center", gap: 14 }}>
+        <Poster title={item.title} poster={item.poster} size="lg" />
         <div>
-          <div className="board-font" style={{ fontSize: 28, lineHeight: 1 }}>{item.title}</div>
-          <div className="muted small">
-            {item.year ?? ""} {item.year ? "·" : ""}{" "}
+          <div className="title" style={{ fontSize: 24 }}>{item.title}</div>
+          <div className="muted small" style={{ marginTop: 4 }}>
+            {[item.year, item.kind === "series" ? "Series" : "Film"].filter(Boolean).join(" · ")} ·{" "}
             <a href={item.imdbId ? `https://www.imdb.com/title/${item.imdbId}/` : imdbUrl(item.title, item.year)} target="_blank" rel="noreferrer">
-              IMDb ↗
+              IMDb
             </a>
           </div>
         </div>
         {item.avg !== null ? (
-          <div className="ticket">
-            <span className="big">{item.avg}</span>
-            <span className="lbl">
-              ADMIT ONE
-              <br />
-              {item.ratings.length} {item.ratings.length === 1 ? "SCORE" : "SCORES"}
-            </span>
-          </div>
+          <Ticket value={item.avg} label={<>Admit one<br />{item.ratings.length} {item.ratings.length === 1 ? "score" : "scores"}</>} />
         ) : (
           <span className="chip">No scores yet</span>
         )}
+        {item.suggested && !item.watchedAt && (
+          <div className="small" style={{ color: "var(--accent)" }}>
+            A friend recommended this{item.because ? <> because you liked {item.because}</> : null}. You&apos;ll find out who once you&apos;ve watched it.
+          </div>
+        )}
       </div>
-      {item.avg !== null && <StarRow value={item.avg} />}
-      {item.suggested && (
-        <div className="small" style={{ color: "var(--gold)" }}>
-          🎁 Suggested by a friend{item.because ? <> · if you liked <b>{item.because}</b></> : null}
+      {notes.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          {notes.map((n, i) => (
+            <div key={i} className="note">“{n.note}”</div>
+          ))}
         </div>
       )}
-      {notes.map((n, i) => (
-        <div key={i} className="note small">“{n.note}”</div>
-      ))}
-      <div className="row">
-        <button className="btn small" onClick={onWatched}>✓ Watched it</button>
-        <button className="link small" onClick={onDown}>Move down</button>
-        <button className="link small" onClick={onRemove}>Remove</button>
-      </div>
-    </div>
+
+      {item.watchedAt ? (
+        <Watched item={item} patch={patch} show={show} onClose={onClose} />
+      ) : (
+        <div className="stack" style={{ gap: 8 }}>
+          <button className="btn block lg" onClick={() => act({ watched: true }, "Watched. Now see who to thank.")}>Mark as watched</button>
+          <div className="row" style={{ gap: 8 }}>
+            {item.slot === "showing" && <button className="btn ghost block" onClick={() => act({ slot: "soon" }, "Moved to Coming Soon")}>Move down</button>}
+            {item.slot === "soon" && (
+              <>
+                <button className="btn ghost block" onClick={() => act({ slot: "showing" }, "Now Showing")}>Move up</button>
+                <button className="btn ghost block" onClick={() => act({ slot: "inbox" }, "Benched")}>Bench</button>
+              </>
+            )}
+            {item.slot === "inbox" && <button className="btn ghost block" onClick={() => act({ slot: "soon" }, "Added to Coming Soon")}>Add to Coming Soon</button>}
+            <button className="btn ghost block" onClick={() => act({ deleted: true }, item.slot === "inbox" ? "Passed" : "Removed")}>
+              {item.slot === "inbox" ? "Pass" : "Remove"}
+            </button>
+          </div>
+        </div>
+      )}
+    </Sheet>
   );
 }
 
-function WatchedRow({
+function Watched({
   item,
-  onPatch,
+  patch,
   show,
+  onClose,
 }: {
   item: RankedItem;
-  onPatch: (id: string, body: object, msg?: string) => Promise<void>;
+  patch: (id: string, body: object, msg?: string) => Promise<void>;
   show: (m: string) => void;
+  onClose: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [to, setTo] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const people = [
-    ...(item.suggested && item.addedByKey ? [{ name: item.addedBy!, key: item.addedByKey, what: "suggested it" + (item.because ? ` (if you liked ${item.because})` : "") }] : []),
+    ...(item.suggested && item.addedByKey ? [{ name: item.addedBy!, key: item.addedByKey, what: "recommended it" + (item.because ? ` because you liked ${item.because}` : "") }] : []),
     ...item.ratings
       .filter((r) => r.voterKey)
-      .map((r) => ({ name: r.voter!, key: r.voterKey!, what: `gave it ${r.score}/5${r.note ? `: “${r.note}”` : ""}` })),
+      .map((r) => ({ name: r.voter!, key: r.voterKey!, what: `scored it ${r.score}${r.note ? `: “${r.note}”` : ""}` })),
   ];
 
   async function send() {
     try {
       await api("/api/thanks", "POST", { itemId: item.id, to, body: msg });
-      show("Sent 🍿");
+      show("Thanks sent");
       setTo(null);
       setMsg("");
     } catch (e: any) {
@@ -311,110 +376,66 @@ function WatchedRow({
   }
 
   return (
-    <div className="panel" style={{ padding: 10 }}>
-      <div className="row" onClick={() => setOpen(!open)} style={{ cursor: "pointer" }}>
-        <Poster title={item.title} poster={item.poster} size="sm" className="mini" />
-        <div style={{ flex: 1 }}>
-          <b>{item.title}</b>
-          <div className="small muted">
-            {item.avg !== null ? `Friends: ${item.avg}/5` : "No friend scores"}
-            {people.length ? ` · ${people.length} to thank` : ""}
-          </div>
-        </div>
-        <span className="muted">{open ? "–" : "+"}</span>
+    <div className="stack">
+      <div className="stack center" style={{ justifyItems: "center", gap: 6 }}>
+        <span className="eyebrow">Your verdict</span>
+        <StarInput value={item.myScore} onChange={(v) => patch(item.id, { myScore: v })} />
       </div>
-      {open && (
-        <div className="stack" style={{ marginTop: 10, gap: 10 }}>
-          <div>
-            <div className="small muted">Your verdict</div>
-            <StarInput value={item.myScore} onChange={(v) => onPatch(item.id, { myScore: v })} />
+      {people.length > 0 && <span className="eyebrow">Who to thank</span>}
+      {people.map((p) => (
+        <div key={p.key + p.what} className="stack" style={{ gap: 8 }}>
+          <div className="row between">
+            <span className="small">
+              <b>{p.name}</b> <span className="muted">{p.what}</span>
+            </span>
+            <button className="btn small ghost" onClick={() => setTo(to === p.key ? null : p.key)}>Say thanks</button>
           </div>
-          {people.length === 0 && <div className="small muted">Nobody to thank on this one.</div>}
-          {people.map((p) => (
-            <div key={p.key + p.what} className="stack" style={{ gap: 6 }}>
-              <div className="row between">
-                <span className="small">
-                  <b>{p.name}</b> <span className="muted">{p.what}</span>
-                </span>
-                <button className="btn small ghost" onClick={() => setTo(to === p.key ? null : p.key)}>Say thanks</button>
-              </div>
-              {to === p.key && (
-                <div className="row">
-                  <input className="input" placeholder="Watched it. This was awesome, thank you!" value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={280} />
-                  <button className="btn small" disabled={!msg.trim()} onClick={send}>Send</button>
-                </div>
-              )}
+          {to === p.key && (
+            <div className="row">
+              <input className="input" autoFocus placeholder="Watched it. Loved it, thank you!" value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={280} />
+              <button className="btn small" disabled={!msg.trim()} onClick={send}>Send</button>
             </div>
-          ))}
-          <button className="link small" style={{ justifySelf: "start" }} onClick={() => onPatch(item.id, { watched: false }, "Back on the list")}>
-            Not watched after all
-          </button>
+          )}
         </div>
-      )}
+      ))}
+      <button
+        className="link small"
+        style={{ justifySelf: "center" }}
+        onClick={() => {
+          onClose();
+          patch(item.id, { watched: false }, "Back on your list");
+        }}
+      >
+        Not watched after all
+      </button>
     </div>
   );
 }
 
-function Shelf({
-  title,
-  count,
-  empty,
-  items,
-  actions,
-}: {
-  title: string;
-  count: string;
-  empty: string;
-  items: RankedItem[];
-  actions: (i: RankedItem) => React.ReactNode;
-}) {
-  return (
-    <>
-      <div className="section-title">
-        {title} <span className="muted small">{count}</span>
-      </div>
-      {items.length === 0 ? (
-        <p className="muted small" style={{ margin: 0 }}>{empty}</p>
-      ) : (
-        <div className="shelf">
-          {items.map((i) => (
-            <div key={i.id} className="shelf-card">
-              <Poster title={i.title} poster={i.poster} year={i.year} size="sm" className="shelf-poster" />
-              <div className="shelf-meta">
-                <b className="small">{i.title}</b>
-                <div className="small muted">
-                  {i.avg !== null ? <>🍿 {i.avg} · {i.ratings.length}</> : "Not scored yet"}
-                </div>
-                {i.suggested && i.because && <div className="small" style={{ color: "var(--gold)" }}>If you liked {i.because}</div>}
-                {i.ratings.filter((r) => r.note).slice(0, 1).map((r, n) => (
-                  <div key={n} className="small muted" style={{ fontStyle: "italic" }}>“{r.note}”</div>
-                ))}
-              </div>
-              <div className="stack" style={{ gap: 6, justifyItems: "start" }}>{actions(i)}</div>
-            </div>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
-function Brief({ value, onSave }: { value: string | null; onSave: (t: string) => Promise<void> }) {
+function Mood({ value, onSave }: { value: string | null; onSave: (t: string) => Promise<void> }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(value ?? "");
   if (!editing)
     return (
-      <button className="brief" onClick={() => setEditing(true)}>
-        <span className="board-font" style={{ color: "var(--gold)", letterSpacing: ".14em" }}>In the mood for</span>
-        <span>{value || <span className="muted">Tell friends what you&apos;re after: a genre, a director, a vibe…</span>}</span>
+      <button className="mood" onClick={() => setEditing(true)}>
+        <span className="eyebrow">In the mood for</span>
+        <span>{value || <span className="muted">Tell friends what you&apos;re after: a genre, a director, a feeling…</span>}</span>
       </button>
     );
   return (
-    <div className="brief stack" style={{ gap: 8 }}>
-      <span className="board-font" style={{ color: "var(--gold)", letterSpacing: ".14em" }}>In the mood for</span>
+    <div className="mood stack" style={{ gap: 8 }}>
+      <span className="eyebrow">In the mood for</span>
       <input className="input" autoFocus maxLength={200} value={text} onChange={(e) => setText(e.target.value)} placeholder="Slow-burn sci-fi, anything by Sciamma, a cosy series…" />
       <div className="row">
-        <button className="btn small" onClick={async () => { await onSave(text); setEditing(false); }}>Save</button>
+        <button
+          className="btn small"
+          onClick={async () => {
+            await onSave(text);
+            setEditing(false);
+          }}
+        >
+          Save
+        </button>
         <button className="link small" onClick={() => setEditing(false)}>Cancel</button>
       </div>
     </div>
