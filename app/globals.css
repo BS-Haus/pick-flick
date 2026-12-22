@@ -242,3 +242,27 @@ select.input { appearance: none; }
 /* Each row is two identical halves; moving by half (plus half a gap) loops seamlessly. */
 @keyframes reel { from { transform: translateX(0); } to { transform: translateX(calc(-50% - 6px)); } }
 @media (prefers-reduced-motion: reduce) { .reel-row { animation: none; } }
+
+/* Onboarding: two screens */
+.onb { min-height: calc(100dvh - 76px - env(safe-area-inset-bottom)); display: grid; gap: 18px; }
+.onb-welcome { grid-template-rows: auto 1fr auto; }
+.onb-welcome .reel { align-self: center; margin-bottom: 0; }
+.onb-welcome .reel-row .art.md { width: 118px; height: 177px; }
+.onb-join { grid-template-rows: auto 1fr; align-content: start; }
+.onb-join > .stack, .onb-join > form { align-content: start; padding-top: 18px; }
+@starting-style { .onb { opacity: 0; transform: translateX(16px); } }
+.onb { transition: opacity 260ms var(--ease-out), transform 320ms var(--ease-out); }
+.onb-steps { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.onb-steps li { flex: 1; display: grid; gap: 8px; font-size: 13px; font-weight: 600; line-height: 1.25; color: var(--text); background: var(--surface); border-radius: 14px; padding: 12px; }
+.onb-steps .n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #1a1205; font-size: 12px; font-weight: 700; }
+.onb-dots { display: flex; gap: 6px; }
+.onb-dots span { width: 18px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.18); transition: background 200ms, width 260ms var(--ease-out); }
+.onb-dots span.on { background: var(--text); width: 28px; }
+.input.lg { font-size: 22px; padding: 16px 16px; }
+@media (prefers-reduced-motion: reduce) { .onb { transition: none; } }
+.onb-welcome { gap: 14px; height: calc(100dvh - 76px - env(safe-area-inset-bottom)); min-height: 540px; }
+.onb-welcome .reel { gap: 10px; }
+.onb-welcome .reel-row { gap: 10px; }
+.onb-welcome .reel-row .art.md { height: clamp(96px, 16.5dvh, 190px); width: auto; aspect-ratio: 2 / 3; }
+.onb-welcome h1.display { font-size: clamp(28px, 8vw, 40px); }
+.onb-welcome .stack { gap: 14px !important; }

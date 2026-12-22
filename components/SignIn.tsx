@@ -9,7 +9,18 @@ type Step = "name" | "pin" | "confirm";
  * One thing at a time. Your name first. Then a PIN pad: a returning name types its code
  * once to sign in; a new name picks a code, then types it again to confirm it.
  */
-export function SignIn({ onDone, cta = "Let's go" }: { onDone: (user: { name: string; name_key: string }) => void; cta?: string }) {
+export function SignIn({
+  onDone,
+  cta = "Let's go",
+  page = false,
+  onStep,
+}: {
+  onDone: (user: { name: string; name_key: string }) => void;
+  cta?: string;
+  /** Full-screen onboarding: big titles, and the name field takes focus. */
+  page?: boolean;
+  onStep?: (step: "name" | "pin" | "confirm") => void;
+}) {
   const [step, setStep] = useState<Step>("name");
   const [name, setName] = useState("");
   const [exists, setExists] = useState(false);
@@ -19,8 +30,9 @@ export function SignIn({ onDone, cta = "Let's go" }: { onDone: (user: { name: st
   const [shake, setShake] = useState(0);
   const [busy, setBusy] = useState(false);
   const padRef = useRef<HTMLDivElement>(null);
+  useEffect(() => onStep?.(step), [step, onStep]);
   useEffect(() => {
-    if (step !== "name") padRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (step !== "name" && !page) padRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [step]);
 
   async function toPin() {
@@ -91,11 +103,21 @@ export function SignIn({ onDone, cta = "Let's go" }: { onDone: (user: { name: st
           toPin();
         }}
       >
-        <label className="stack" style={{ gap: 8 }}>
-          <span className="eyebrow">What&apos;s your name?</span>
-          <input className="input" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="nickname" maxLength={30} />
-        </label>
-        <button className="btn block" disabled={busy || name.trim().length < 2}>
+        {page ? (
+          <>
+            <div className="stack" style={{ gap: 6 }}>
+              <h1 className="display" style={{ fontSize: 34 }}>What&apos;s your name?</h1>
+              <p className="muted" style={{ margin: 0 }}>It&apos;s what friends see when you thank them.</p>
+            </div>
+            <input className="input lg" placeholder="Your name" aria-label="Your name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="nickname" maxLength={30} autoFocus />
+          </>
+        ) : (
+          <label className="stack" style={{ gap: 8 }}>
+            <span className="eyebrow">What&apos;s your name?</span>
+            <input className="input" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="nickname" maxLength={30} />
+          </label>
+        )}
+        <button className={`btn block ${page ? "lg" : ""}`} disabled={busy || name.trim().length < 2}>
           {cta === "Let's go" ? "Next" : cta}
         </button>
         {error && <p className="error center">{error}</p>}
@@ -110,7 +132,7 @@ export function SignIn({ onDone, cta = "Let's go" }: { onDone: (user: { name: st
   return (
     <div ref={padRef} className="stack center" style={{ justifyItems: "center", gap: 16 }}>
       <div>
-        <div className="title">{heading}</div>
+        {page ? <h1 className="display" style={{ fontSize: 30 }}>{heading}</h1> : <div className="title">{heading}</div>}
         <div className="small muted" style={{ marginTop: 4 }}>{sub}</div>
       </div>
       <div key={shake} className={`dots ${shake ? "shake" : ""}`} aria-label={`${pin.length} of 4 digits entered`}>
