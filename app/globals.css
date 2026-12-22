@@ -220,3 +220,25 @@ select.input { appearance: none; }
 .fill .slots { display: flex; gap: 8px; margin: 14px 0; }
 .fill .slots > * { flex: 1; width: auto; height: auto; aspect-ratio: 2 / 3; }
 .slot-empty { border-radius: 7px; border: 1.5px dashed rgba(255,255,255,.18); display: grid; place-items: center; color: var(--faint); font-size: 20px; }
+
+/* PIN pad */
+.dots { display: flex; gap: 16px; justify-content: center; }
+.dots span { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.35); transition: background 120ms var(--ease-out), transform 160ms var(--ease-out), border-color 120ms; }
+.dots span.on { background: var(--text); border-color: var(--text); transform: scale(1.08); }
+.dots.shake { animation: shake 380ms cubic-bezier(.36,.07,.19,.97); }
+@keyframes shake { 15%, 75% { transform: translateX(-9px); } 35% { transform: translateX(9px); } 55% { transform: translateX(-5px); } 90% { transform: translateX(3px); } }
+.pinpad { display: grid; grid-template-columns: repeat(3, 72px); gap: 14px 22px; justify-content: center; }
+.pinpad .key { width: 72px; height: 72px; border-radius: 50%; border: 0; background: rgba(255,255,255,.09); font-size: 28px; font-weight: 500; font-variant-numeric: tabular-nums; transition: transform 120ms var(--ease-out), background 120ms; touch-action: manipulation; }
+.pinpad .key:active { transform: scale(.94); background: rgba(255,255,255,.22); }
+.pinpad .key.back { background: none; font-size: 22px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .dots.shake { animation: none; } }
+
+/* Landing hero: drifting artwork */
+.reel { display: grid; gap: 12px; margin: 4px -18px 26px; overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+.reel-row { display: flex; gap: 12px; width: max-content; animation: reel 70s linear infinite; will-change: transform; }
+.reel-row.rev { animation-direction: reverse; animation-duration: 85s; }
+.reel-row .art.md { width: 96px; height: 144px; box-shadow: 0 0 0 .5px rgba(255,255,255,.1) inset; }
+/* Each row is two identical halves; moving by half (plus half a gap) loops seamlessly. */
+@keyframes reel { from { transform: translateX(0); } to { transform: translateX(calc(-50% - 6px)); } }
+@media (prefers-reduced-motion: reduce) { .reel-row { animation: none; } }
