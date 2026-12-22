@@ -4,6 +4,7 @@ import { currentUser } from "@/lib/auth";
 import { getOwner } from "@/lib/data";
 import { loadListView } from "@/lib/view";
 import { ListApp } from "@/components/ListApp";
+import { Logo } from "@/components/Logo";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,11 @@ export default async function Page({ params }: { params: Promise<{ key: string }
   if (!view) notFound();
   return (
     <main className="wrap">
+      <header className="topbar">
+        <a href="/" aria-label="Pick Flick home">
+          <Logo size={26} />
+        </a>
+      </header>
       <ListApp initial={view} />
     </main>
   );

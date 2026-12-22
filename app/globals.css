@@ -286,3 +286,8 @@ select.input { appearance: none; }
 .onb-welcome .reel { height: auto; max-height: none; min-height: 0; }
 .onb-welcome .reel-row { height: auto; }
 .onb-welcome .reel-row .art.md { height: clamp(150px, calc(100dvh - 430px), 340px); }
+
+/* Top bar on profile pages */
+.topbar { display: flex; justify-content: center; padding: 2px 0 10px; }
+.topbar a { text-decoration: none; display: inline-flex; padding: 6px 8px; border-radius: 10px; transition: transform 120ms var(--ease-out); }
+.topbar a:active { transform: scale(.96); }
