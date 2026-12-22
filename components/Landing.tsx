@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { HeroReel } from "./HeroReel";
 import { SignIn } from "./SignIn";
+import { Logo } from "./Logo";
 
 const STEPS = [
   { n: "1", t: "Add your list" },
@@ -31,9 +32,9 @@ export function Landing() {
 
   return (
     <div className="onb onb-welcome" key="welcome">
-      <div className="eyebrow">Pick Flick</div>
-      <HeroReel />
-      <div className="stack" style={{ gap: 18 }}>
+      <div className="center"><Logo /></div>
+      <HeroReel rows={1} />
+      <div className="stack center" style={{ gap: 18, justifyItems: "center" }}>
         <h1 className="display">Your friends pick what you watch next.</h1>
         <ol className="onb-steps">
           {STEPS.map((s) => (

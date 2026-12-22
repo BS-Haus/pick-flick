@@ -26,10 +26,12 @@ const BOTTOM: [string, string][] = [
 ];
 
 /** Two rows of artwork drifting in opposite directions. Decorative, so hidden from screen readers. */
-export function HeroReel() {
+export function HeroReel({ rows = 2 }: { rows?: 1 | 2 }) {
+  // One row interleaves both lists so neighbours alternate film and series.
+  const sets = rows === 1 ? [TOP.flatMap((t, i) => [t, BOTTOM[i]])] : [TOP, BOTTOM];
   return (
     <div className="reel" aria-hidden>
-      {[TOP, BOTTOM].map((row, r) => (
+      {sets.map((row, r) => (
         <div key={r} className={`reel-row ${r ? "rev" : ""}`}>
           {/* The row is drawn twice so the loop is seamless. */}
           {[...row, ...row].map(([title, id], i) => (

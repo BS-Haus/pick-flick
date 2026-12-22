@@ -266,3 +266,23 @@ select.input { appearance: none; }
 .onb-welcome .reel-row .art.md { height: clamp(96px, 16.5dvh, 190px); width: auto; aspect-ratio: 2 / 3; }
 .onb-welcome h1.display { font-size: clamp(28px, 8vw, 40px); }
 .onb-welcome .stack { gap: 14px !important; }
+
+/* Logo */
+.logo { display: inline-flex; align-items: center; gap: 9px; font-weight: 750; letter-spacing: -0.04em; line-height: 1; color: var(--text); }
+.logo-flick { color: var(--accent); }
+
+/* Welcome v3: centred, bigger artwork, compact steps */
+.onb-welcome { justify-items: stretch; gap: 12px; }
+.onb-welcome .reel, .onb-welcome .reel-row { gap: 12px; }
+.onb-welcome .reel-row .art.md { height: clamp(120px, 22dvh, 240px); border-radius: 12px; }
+.onb-welcome h1.display { font-size: clamp(27px, 7.6vw, 40px); text-align: center; max-width: 16ch; margin: 0 auto; }
+.onb-welcome .onb-steps { width: 100%; }
+.onb-welcome .onb-steps li { justify-items: center; text-align: center; padding: 10px 6px; gap: 6px; font-size: 12.5px; }
+/* One big row that fills whatever height is left between logo and copy */
+.onb-welcome { grid-template-rows: auto minmax(0, 1fr) auto; }
+.onb-welcome .reel { height: 100%; min-height: 150px; max-height: 330px; align-self: center; }
+.onb-welcome .reel-row { height: 100%; animation-duration: 110s; }
+.onb-welcome .reel-row .art.md { height: 100%; width: auto; aspect-ratio: 2 / 3; border-radius: 14px; }
+.onb-welcome .reel { height: auto; max-height: none; min-height: 0; }
+.onb-welcome .reel-row { height: auto; }
+.onb-welcome .reel-row .art.md { height: clamp(150px, calc(100dvh - 430px), 340px); }
